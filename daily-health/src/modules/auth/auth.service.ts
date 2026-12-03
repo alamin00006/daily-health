@@ -32,6 +32,7 @@ import { AuthSessionsService } from './auth-sessions.service.js';
 import { OTP_TTL_SECONDS, OtpCodesService } from './otp-codes.service.js';
 import { PasswordHashingService } from './password-hashing.service.js';
 import { VerificationTokensService } from './verification-tokens.service.js';
+import type { Lang } from '../../common/i18n/local-text.js';
 
 /** Wrong passwords in a row before login locks. Every further block of 5 doubles the lock. */
 const PASSWORD_ATTEMPTS_BEFORE_LOCK = 5;
@@ -63,7 +64,8 @@ export class AuthService {
    * endpoint cannot be used to find out who is registered. A code is always issued
    * (same limits for everyone) but only sent when it is usable.
    */
-  async sendOtp(id: AccountIdentifier, purpose: OtpPurpose): Promise<SendOtpResponse> {
+  /** `lang`: the asking app's language (codes and notices go out in it). */
+  async sendOtp(id: AccountIdentifier, purpose: OtpPurpose, lang: Lang = 'bn'): Promise<SendOtpResponse> {
     // Refuse before issuing: with no SMS gateway the code could never arrive.
     if (id.channel === 'SMS' && !this.config.sms) {
       throw new AppException(
@@ -80,20 +82,20 @@ export class AuthService {
       if (id.channel === 'EMAIL') {
         await this.emails.enqueue(
           account
-            ? accountAlreadyExistsEmail(id.destination)
-            : otpCodeEmail(id.destination, purpose, issued.code, ttlMinutes),
+            ? accountAlreadyExistsEmail(id.destination, lang)
+            : otpCodeEmail(id.destination, purpose, issued.code, ttlMinutes, lang),
         );
       } else {
         this.sendSms(
           id.destination,
-          account ? accountAlreadyExistsSms() : otpCodeSms(purpose, issued.code, ttlMinutes),
+          account ? accountAlreadyExistsSms(lang) : otpCodeSms(purpose, issued.code, ttlMinutes, lang),
         );
       }
     } else if (account && account.status === 'ACTIVE') {
       if (id.channel === 'EMAIL') {
-        await this.emails.enqueue(otpCodeEmail(id.destination, purpose, issued.code, ttlMinutes));
+        await this.emails.enqueue(otpCodeEmail(id.destination, purpose, issued.code, ttlMinutes, lang));
       } else {
-        this.sendSms(id.destination, otpCodeSms(purpose, issued.code, ttlMinutes));
+        this.sendSms(id.destination, otpCodeSms(purpose, issued.code, ttlMinutes, lang));
       }
     }
 

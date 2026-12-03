@@ -175,7 +175,7 @@ export class CouponsService {
     }
   }
 
-  async claim(userId: string, code: string): Promise<CouponClaim> {
+  async claim(userId: string, code: string, source: CouponClaim['source'] = 'SIGNUP'): Promise<CouponClaim> {
     try {
       return await this.prisma.$transaction(async (tx) => {
         // Row lock so two claims cannot both take the last place under maxClaims.
@@ -186,7 +186,7 @@ export class CouponsService {
         if (problem || !coupon) throw couponError(problem ?? 'COUPON_INVALID');
 
         const created = await tx.couponClaim.create({
-          data: { couponId: coupon.id, userId, source: 'SIGNUP', usesLeft: coupon.usesPerClaim },
+          data: { couponId: coupon.id, userId, source, usesLeft: coupon.usesPerClaim },
         });
         await tx.coupon.update({
           where: { id: coupon.id },
@@ -204,6 +204,13 @@ export class CouponsService {
       }
       throw error;
     }
+  }
+
+  /** The account page: add a (corporate) code any time; answers like GET /coupons/mine. */
+  async claimForUser(userId: string, code: string): Promise<MyCouponResponse> {
+    const claim = await this.claim(userId, code, 'MANUAL');
+    const mine = await this.mine(userId);
+    return mine.find((c) => c.claimId === claim.id)!;
   }
 
   async mine(userId: string): Promise<MyCouponResponse[]> {
@@ -307,6 +314,7 @@ export class CouponsService {
 function couponData(input: UpdateCouponRequest): Prisma.CouponUpdateInput {
   const data: Prisma.CouponUpdateInput = {};
   if (input.title !== undefined) data.title = input.title;
+  if (input.partnerName !== undefined) data.partnerName = input.partnerName;
   if (input.discountType !== undefined) data.discountType = input.discountType;
   if (input.discountValue !== undefined) data.discountValue = new Prisma.Decimal(input.discountValue);
   if (input.maxDiscount !== undefined) {
@@ -384,6 +392,7 @@ function toAdmin(coupon: Coupon, usage: CouponUsage = NO_USAGE): AdminCouponResp
   return {
     ...toPublic(coupon),
     id: coupon.id,
+    partnerName: coupon.partnerName,
     startsAt: coupon.startsAt?.toISOString() ?? null,
     maxClaims: coupon.maxClaims,
     claimCount: coupon.claimCount,

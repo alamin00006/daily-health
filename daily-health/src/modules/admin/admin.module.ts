@@ -10,8 +10,6 @@ import { AdminDashboardService } from './admin-dashboard.service.js';
 import { AdminController } from './admin.controller.js';
 import {
   AdminAppConfigController,
-    AdminSupportAndLegalController,
-    LegalPagesController,
   AdminSupportAndLegalController,
   AppConfigController,
   LegalPagesController,
@@ -38,7 +36,13 @@ import { StaffModule } from './staff.module.js';
     ContentModule,
     StaffModule,
   ],
-  controllers: [AdminController, AppConfigController, AdminAppConfigController],
+  controllers: [
+    AdminController,
+    AppConfigController,
+    AdminAppConfigController,
+    AdminSupportAndLegalController,
+    LegalPagesController,
+  ],
   providers: [
     AuditLogWriterService,
     AuditLogsService,

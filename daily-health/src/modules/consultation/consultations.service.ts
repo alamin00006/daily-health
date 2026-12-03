@@ -42,6 +42,7 @@ import { PatientProfilesService } from '../users/patient-profiles.service.js';
 import { ConsultationErrorCode } from './consultation-error-codes.js';
 import { ConsultationViewsService } from './consultation-views.service.js';
 import { VideoProvider } from './video/video-provider.js';
+import { providerTitle as localProviderTitle, tr, type Lang } from '../../common/i18n/local-text.js';
 
 /** Agora uids: one for the provider, one for the patient side. */
 export const PROVIDER_RTC_UID = 1001;
@@ -204,7 +205,8 @@ export class ConsultationsService {
     this.audit(userId, row, 'consultation.start');
     await this.announce(row, {
       type: 'consultation.started',
-      title: `${doctor} পরামর্শ শুরু করেছেন`,
+      title: (lang: Lang) =>
+        tr(lang, '{{doctor}} পরামর্শ শুরু করেছেন', { doctor: localProviderTitle(lang, provider) }),
       body: row.channel === 'VIDEO' ? 'ডাক্তার কল করলে অ্যাপে ধরুন।' : 'চ্যাট খুলে কথা বলুন।',
     });
     return this.views.one(row);
@@ -461,7 +463,10 @@ export class ConsultationsService {
           userId,
           patientId: row.patientId,
           type: 'consultation.call',
-          title: `${callerName} কল করছেন`,
+          title: (lang: Lang) =>
+            tr(lang, '{{caller}} কল করছেন', {
+              caller: provider ? localProviderTitle(lang, provider) : tr(lang, 'ডাক্তার'),
+            }),
           body: 'ভিডিও কল ধরতে চাপুন।',
           data: { screen: 'consultation', consultationId: row.id, incomingCall: '1' },
           channels: ['PUSH'],

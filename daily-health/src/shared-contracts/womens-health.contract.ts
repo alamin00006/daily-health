@@ -30,6 +30,14 @@ export const symptomSchema = z.enum([
 ]);
 export type Symptom = z.infer<typeof symptomSchema>;
 
+/** A home ovulation (LH) test, logged by the user (owner's Flo guide, section 2). */
+export const ovulationTestSchema = z.enum(['NEGATIVE', 'POSITIVE']);
+export type OvulationTest = z.infer<typeof ovulationTestSchema>;
+
+/** Basal body temperature in °C, as a thermometer shows it. */
+export const BASAL_TEMP_MIN_C = 35;
+export const BASAL_TEMP_MAX_C = 42;
+
 export type CyclePhase = 'PERIOD' | 'FOLLICULAR' | 'FERTILE' | 'LUTEAL' | 'LATE' | 'UNKNOWN';
 
 // ---------------------------------------------------------------------------
@@ -87,6 +95,10 @@ export interface PeriodResponse {
   /** Days to the next period's start (null for the latest). */
   cycleLengthDays: number | null;
   periodDays: number | null;
+  /** What the app expected from the periods before it; null for the first one. */
+  predictedStartDate: string | null;
+  /** Real start − predicted start in days: positive = later than expected. */
+  startOffsetDays: number | null;
 }
 
 // POST /api/v1/profiles/:profileId/womens-health/periods
@@ -121,6 +133,9 @@ export interface DailyLogResponse {
   mood: Mood | null;
   symptoms: Symptom[];
   note: string | null;
+  ovulationTest: OvulationTest | null;
+  /** °C with up to 2 decimals. */
+  temperatureC: number | null;
 }
 
 // PUT /api/v1/profiles/:profileId/womens-health/logs/:date
@@ -129,6 +144,8 @@ export const saveDailyLogRequestSchema = z.object({
   mood: moodSchema.nullable(),
   symptoms: z.array(symptomSchema).max(10),
   note: z.string().trim().max(500).nullable(),
+  ovulationTest: ovulationTestSchema.nullable().default(null),
+  temperatureC: z.number().min(BASAL_TEMP_MIN_C).max(BASAL_TEMP_MAX_C).nullable().default(null),
 });
 export type SaveDailyLogRequest = z.infer<typeof saveDailyLogRequestSchema>;
 
@@ -176,6 +193,9 @@ export interface CycleOverviewResponse {
   phase: CyclePhase;
   nextPeriodStart: string | null;
   nextPeriodEnd: string | null;
+  /** Shortest and longest logged cycle; null with fewer than 2 cycles. */
+  minCycleDays: number | null;
+  maxCycleDays: number | null;
   ovulationDate: string | null;
   fertileStart: string | null;
   fertileEnd: string | null;

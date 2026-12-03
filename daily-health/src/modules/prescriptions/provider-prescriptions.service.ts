@@ -31,6 +31,7 @@ import {
   type PrescriptionRow,
 } from './prescription-views.service.js';
 import { PrescriptionsErrorCode } from './prescriptions-error-codes.js';
+import { providerTitle as localProviderTitle, tr, type Lang, type LocalText } from '../../common/i18n/local-text.js';
 
 /** A visit can get its prescription from an hour before its time. */
 const EARLIEST_BEFORE_VISIT_MS = 60 * 60_000;
@@ -207,7 +208,10 @@ export class ProviderPrescriptionsService {
     await this.postToChat(userId, issued, `${doctor} প্রেসক্রিপশন দিয়েছেন (${issued.code})`);
     await this.notify(issued, {
       type: 'prescription.issued',
-      title: `${doctor} প্রেসক্রিপশন দিয়েছেন`,
+      title: (lang: Lang) =>
+        tr(lang, '{{doctor}} প্রেসক্রিপশন দিয়েছেন', {
+          doctor: provider ? localProviderTitle(lang, provider) : tr(lang, 'ডাক্তার'),
+        }),
       body: issued.items.length > 0 ? 'অ্যাপে খুলে এক চাপে ওষুধের অ্যালার্ম চালু করুন।' : 'অ্যাপে খুলে দেখুন।',
     });
     return this.views.one(issued);
@@ -233,7 +237,7 @@ export class ProviderPrescriptionsService {
     this.audit(userId, revoked, 'prescription.revoke');
     await this.notify(revoked, {
       type: 'prescription.revoked',
-      title: `প্রেসক্রিপশন ${revoked.code} বাতিল হয়েছে`,
+      title: (lang: Lang) => tr(lang, 'প্রেসক্রিপশন {{code}} বাতিল হয়েছে', { code: revoked.code }),
       body: 'ডাক্তার এটি বাতিল করেছেন। এর ওষুধের অ্যালার্ম চালু থাকলে দেখে বন্ধ করুন।',
     });
     return this.views.one(revoked);
@@ -336,7 +340,7 @@ export class ProviderPrescriptionsService {
   /** The booker/requester and the patient's own account; no health details in the text. */
   private async notify(
     row: PrescriptionRow,
-    message: { type: string; title: string; body: string },
+    message: { type: string; title: LocalText; body: LocalText },
   ): Promise<void> {
     const source = row.appointmentId
       ? (await this.appointments.findById(row.appointmentId))?.bookedByUserId

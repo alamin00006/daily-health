@@ -1,11 +1,12 @@
 import { Injectable, type OnModuleInit } from '@nestjs/common';
-import { banglaClock } from '../../common/formatting/bangla-clock.js';
-import { toBanglaDigits } from '../../common/formatting/bangla-digits.js';
 import {
-  dateColumnToString,
-  dhakaDate,
-  dhakaTimeOfDay,
-} from '../../common/time/dhaka-time.js';
+  localDigits,
+  localWhen,
+  providerTitle,
+  tr,
+  type Lang,
+} from '../../common/i18n/local-text.js';
+import { dateColumnToString } from '../../common/time/dhaka-time.js';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
 import type {
   Appointment,
@@ -33,18 +34,6 @@ const MODE_TEXT: Record<Appointment['mode'], string> = {
   CHAT: 'চ্যাটে',
   HOME_VISIT: 'বাসায়',
 };
-
-/** "আজ রাত ৭:৩০", "আগামীকাল সকাল ১০:০০", "১৫/১১ সন্ধ্যা ৬:০০". */
-export function banglaWhen(instant: Date, now = new Date()): string {
-  const date = dhakaDate(instant);
-  const today = dhakaDate(now);
-  const tomorrow = dhakaDate(new Date(now.getTime() + 24 * HOUR_MS));
-  const clock = banglaClock(dhakaTimeOfDay(instant));
-  if (date === today) return `আজ ${clock}`;
-  if (date === tomorrow) return `আগামীকাল ${clock}`;
-  const [, month, day] = date.split('-');
-  return `${toBanglaDigits(`${Number(day)}/${Number(month)}`)} ${clock}`;
-}
 
 /** The next reminder time: 24 h before, else 2 h before, else none. */
 export function nextReminderAt(
@@ -90,12 +79,13 @@ export class AppointmentRemindersService implements OnModuleInit {
       this.names(appointment),
       this.patientRecipients(appointment.patientId, appointment.bookedByUserId),
     ]);
-    const serial = appointment.serialNo
-      ? `, সিরিয়াল ${toBanglaDigits(appointment.serialNo)}`
-      : '';
-    const when = banglaWhen(
-      estimatedSerialTime(appointment) ?? appointment.scheduledAt,
-    );
+    const serial = (lang: Lang) =>
+      appointment.serialNo
+        ? tr(lang, ', সিরিয়াল {{serial}}', { serial: localDigits(lang, appointment.serialNo) })
+        : '';
+    const at = estimatedSerialTime(appointment) ?? appointment.scheduledAt;
+    const when = (lang: Lang) => localWhen(lang, at);
+    const mode = (lang: Lang) => tr(lang, MODE_TEXT[appointment.mode]);
     await this.delivery.deliver([
       ...recipients.map(
         (userId): OutgoingNotification => ({
@@ -103,7 +93,8 @@ export class AppointmentRemindersService implements OnModuleInit {
           patientId: appointment.patientId,
           type: 'appointment.confirmed',
           title: 'অ্যাপয়েন্টমেন্ট নিশ্চিত হয়েছে',
-          body: `${names.provider}, ${MODE_TEXT[appointment.mode]} ${when}${serial} (${names.patient})`,
+          body: (lang) =>
+            `${names.provider(lang)}, ${mode(lang)} ${when(lang)}${serial(lang)} (${names.patient})`,
           data: appointmentLink(appointment),
           channels: ['PUSH', 'IN_APP'],
         }),
@@ -112,7 +103,7 @@ export class AppointmentRemindersService implements OnModuleInit {
         userId: names.providerUserId,
         type: 'appointment.booked',
         title: 'নতুন অ্যাপয়েন্টমেন্ট',
-        body: `${names.patient}, ${MODE_TEXT[appointment.mode]} ${when}${serial}`,
+        body: (lang) => `${names.patient}, ${mode(lang)} ${when(lang)}${serial(lang)}`,
         data: { appointmentId: appointment.id },
         channels: ['IN_APP'],
       },
@@ -135,8 +126,18 @@ export class AppointmentRemindersService implements OnModuleInit {
         patientId: appointment.patientId,
         type: 'appointment.cancelled',
         title: 'অ্যাপয়েন্টমেন্ট বাতিল হয়েছে',
-        body: `${names.provider} ${banglaWhen(appointment.scheduledAt)}-এর অ্যাপয়েন্টমেন্ট বাতিল করেছেন। কারণ: ${reason}`,
-        smsText: `${names.provider} আপনার ${banglaWhen(appointment.scheduledAt)}-এর অ্যাপয়েন্টমেন্ট (${appointment.code}) বাতিল করেছেন। - দৈনিক স্বাস্থ্য`,
+        body: (lang: Lang) =>
+          tr(lang, '{{provider}} {{when}}-এর অ্যাপয়েন্টমেন্ট বাতিল করেছেন। কারণ: {{reason}}', {
+            provider: names.provider(lang),
+            when: localWhen(lang, appointment.scheduledAt),
+            reason,
+          }),
+        smsText: (lang: Lang) =>
+          tr(lang, '{{provider}} আপনার {{when}}-এর অ্যাপয়েন্টমেন্ট ({{code}}) বাতিল করেছেন। - দৈনিক স্বাস্থ্য', {
+            provider: names.provider(lang),
+            when: localWhen(lang, appointment.scheduledAt),
+            code: appointment.code,
+          }),
         data: appointmentLink(appointment),
         channels: ['PUSH', 'SMS', 'IN_APP'],
         urgent: true,
@@ -153,7 +154,7 @@ export class AppointmentRemindersService implements OnModuleInit {
         userId: names.providerUserId,
         type: 'appointment.cancelled',
         title: 'একটি অ্যাপয়েন্টমেন্ট বাতিল হয়েছে',
-        body: `${names.patient}, ${banglaWhen(appointment.scheduledAt)}`,
+        body: (lang) => `${names.patient}, ${localWhen(lang, appointment.scheduledAt)}`,
         data: { appointmentId: appointment.id },
         channels: ['IN_APP'],
       },
@@ -217,12 +218,12 @@ export class AppointmentRemindersService implements OnModuleInit {
       this.names(appointment),
       this.patientRecipients(appointment.patientId, appointment.bookedByUserId),
     ]);
-    const when = banglaWhen(
-      estimatedSerialTime(appointment) ?? appointment.scheduledAt,
-    );
-    const serial = appointment.serialNo
-      ? `, সিরিয়াল ${toBanglaDigits(appointment.serialNo)}`
-      : '';
+    const at = estimatedSerialTime(appointment) ?? appointment.scheduledAt;
+    const when = (lang: Lang) => localWhen(lang, at);
+    const serial = (lang: Lang) =>
+      appointment.serialNo
+        ? tr(lang, ', সিরিয়াল {{serial}}', { serial: localDigits(lang, appointment.serialNo) })
+        : '';
     const place = appointment.chamberId
       ? (await this.directory.chambersByIds([appointment.chamberId])).get(
           appointment.chamberId,
@@ -236,9 +237,18 @@ export class AppointmentRemindersService implements OnModuleInit {
       userId,
       patientId: appointment.patientId,
       type: 'appointment.reminder',
-      title: `${names.patient}-এর অ্যাপয়েন্টমেন্ট ${when}`,
-      body: `${names.provider}, ${MODE_TEXT[appointment.mode]}${place ? ` (${place})` : ''}${serial}`,
-      smsText: `মনে করিয়ে দিচ্ছি: ${names.provider}-এর কাছে ${names.patient}-এর অ্যাপয়েন্টমেন্ট ${when}${serial}। কোড ${appointment.code} - দৈনিক স্বাস্থ্য`,
+      title: (lang: Lang) =>
+        tr(lang, '{{patient}}-এর অ্যাপয়েন্টমেন্ট {{when}}', { patient: names.patient, when: when(lang) }),
+      body: (lang: Lang) =>
+        `${names.provider(lang)}, ${tr(lang, MODE_TEXT[appointment.mode])}${place ? ` (${place})` : ''}${serial(lang)}`,
+      smsText: (lang: Lang) =>
+        tr(lang, 'মনে করিয়ে দিচ্ছি: {{provider}}-এর কাছে {{patient}}-এর অ্যাপয়েন্টমেন্ট {{when}}{{serial}}। কোড {{code}} - দৈনিক স্বাস্থ্য', {
+          provider: names.provider(lang),
+          patient: names.patient,
+          when: when(lang),
+          serial: serial(lang),
+          code: appointment.code,
+        }),
       data: appointmentLink(appointment),
       channels,
     }));
@@ -274,7 +284,8 @@ export class AppointmentRemindersService implements OnModuleInit {
       userId,
       patientId: followUp.patientId,
       type: 'follow_up.reminder',
-      title: `${profile.fullName}-এর ফলো-আপ ${banglaWhen(followUp.dueAt)}`,
+      title: (lang: Lang) =>
+        tr(lang, '{{name}}-এর ফলো-আপ {{when}}', { name: profile.fullName, when: localWhen(lang, followUp.dueAt) }),
       body: `${followUp.doctorName}${followUp.location ? `, ${followUp.location}` : ''}`,
       data: {
         screen: 'follow-up',
@@ -303,9 +314,9 @@ export class AppointmentRemindersService implements OnModuleInit {
       this.directory.findById(appointment.providerId),
       this.profiles.findManyByIds([appointment.patientId]),
     ]);
-    const title = provider?.type === 'DOCTOR' ? 'ডা. ' : '';
     return {
-      provider: `${title}${provider?.displayName ?? ''}`,
+      provider: (lang: Lang) =>
+        provider ? providerTitle(lang, provider) : '',
       providerUserId: provider?.userId ?? '',
       patient: profiles.get(appointment.patientId)?.fullName ?? '',
     };

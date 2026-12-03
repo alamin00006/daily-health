@@ -10,6 +10,8 @@ export const paymentPurposeSchema = z.enum([
   'DIET_PLAN',
   /** A HealthStore order. */
   'ORDER',
+  /** A subscription package (referenceId = the purchase from POST /packages/:id/purchase). */
+  'SUBSCRIPTION',
 ]);
 export type PaymentPurpose = z.infer<typeof paymentPurposeSchema>;
 
@@ -44,6 +46,14 @@ export const startPaymentRequestSchema = z.object({
   referenceId: z.uuid(),
   /** One of my coupons (GET /coupons/applicable); the platform pays the discount. */
   couponClaimId: z.uuid().optional(),
+  /**
+   * Use my package (GET /packages/checkout-preview): a booking discount, or a free
+   * quick consult (then nothing is charged and no gateway page opens). Not with a coupon.
+   */
+  usePackage: z.boolean().optional(),
+}).refine((body) => !(body.usePackage && body.couponClaimId), {
+  path: ['usePackage'],
+  message: 'Use a coupon or the package, not both',
 });
 export type StartPaymentRequest = z.infer<typeof startPaymentRequestSchema>;
 
@@ -71,6 +81,8 @@ export interface PaymentResponse {
   discountAmount: number;
   /** The coupon used, if any. */
   couponCode: string | null;
+  /** The discount came from the payer's package (or it covered a free quick consult). */
+  packageUsed: boolean;
   currency: 'BDT';
   gateway: PaymentGatewayName;
   /** bKash, Nagad, card…: known once paid. */
@@ -86,8 +98,11 @@ export interface PaymentResponse {
 
 export interface StartPaymentResponse {
   payment: PaymentResponse;
-  /** Open in the browser; the gateway sends the payer back to `returnUrl`. */
-  checkoutUrl: string;
+  /**
+   * Open in the browser; the gateway sends the payer back to `returnUrl`. Null when
+   * nothing is charged (a quick consult covered by the package): `payment` is SUCCESS.
+   */
+  checkoutUrl: string | null;
   /**
    * The deep link the return page redirects to when done
    * (`dailyhealth://payment-result?paymentId=…&status=…`): the app waits for it.
@@ -309,11 +324,13 @@ export interface MyCouponResponse extends CheckCouponResponse {
 
 const couponFieldsSchema = z.object({
   title: z.string().trim().min(2).max(120),
+  /** The company the codes are for (corporate coupons); admins only. */
+  partnerName: z.string().trim().min(2).max(120).nullable(),
   discountType: couponDiscountTypeSchema,
   discountValue: couponMoney.refine((v) => v > 0, 'Must be more than 0'),
   maxDiscount: couponMoney.refine((v) => v > 0, 'Must be more than 0').nullable(),
   minAmount: couponMoney.nullable(),
-  appliesTo: z.array(paymentPurposeSchema).max(4),
+  appliesTo: z.array(paymentPurposeSchema).max(5),
   startsAt: z.iso.datetime({ offset: true }).nullable(),
   endsAt: z.iso.datetime({ offset: true }).nullable(),
   maxClaims: z.coerce.number().int().min(1).max(1_000_000).nullable(),
@@ -352,6 +369,7 @@ export type ListCouponsQuery = z.infer<typeof listCouponsQuerySchema>;
 
 export interface AdminCouponResponse extends CheckCouponResponse {
   id: string;
+  partnerName: string | null;
   startsAt: string | null;
   maxClaims: number | null;
   claimCount: number;
@@ -418,4 +436,172 @@ export function quoteCoupon(
   if (coupon.maxDiscount !== null) raw = Math.min(raw, Number(coupon.maxDiscount));
   const discount = Math.floor(Math.min(raw, listAmount - MIN_CHARGE_BDT) * 100) / 100;
   return discount > 0 ? { discount, reason: null } : { discount: 0, reason: 'TOO_SMALL' };
+}
+
+// POST /api/v1/coupons/claim — add a code to my account any time (corporate codes)
+export const claimCouponRequestSchema = z.object({ code: couponCodeSchema });
+export type ClaimCouponRequest = z.infer<typeof claimCouponRequestSchema>;
+
+// ---------------------------------------------------------------------------
+// Subscription packages (owner's answers, 2026-11-29; CLAUDE.md §1)
+// ---------------------------------------------------------------------------
+
+/** What a package can be used on. */
+export const PACKAGE_PURPOSES = ['APPOINTMENT', 'QUICK_CONSULT'] as const satisfies readonly PaymentPurpose[];
+
+const packageMoney = z.coerce.number().multipleOf(0.01).max(1_000_000);
+
+const packageFieldsSchema = z.object({
+  name: z.string().trim().min(2).max(80),
+  description: z.string().trim().min(2).max(500).nullable(),
+  price: packageMoney.refine((v) => v >= MIN_CHARGE_BDT, `At least ${MIN_CHARGE_BDT}`),
+  durationDays: z.coerce.number().int().min(1).max(730),
+  /** Quick consults (both kinds) covered in full, shared by the family. */
+  freeQuickConsults: z.coerce.number().int().min(0).max(1000),
+  /** Off every booking; the platform pays it. */
+  bookingDiscountPercent: z.coerce.number().int().min(0).max(100),
+  /** Cap per booking; null = no cap. */
+  bookingDiscountMax: packageMoney.refine((v) => v > 0, 'Must be more than 0').nullable(),
+  isActive: z.boolean(),
+  sortOrder: z.coerce.number().int().min(0).max(1000),
+});
+
+const packageRules = <T extends Partial<z.infer<typeof packageFieldsSchema>>>(schema: z.ZodType<T>) =>
+  schema.refine(
+    (p) =>
+      p.freeQuickConsults === undefined ||
+      p.bookingDiscountPercent === undefined ||
+      p.freeQuickConsults > 0 ||
+      p.bookingDiscountPercent > 0,
+    { path: ['freeQuickConsults'], message: 'Give free consults, a booking discount or both' },
+  );
+
+// POST /api/v1/admin/packages
+export const createPackageRequestSchema = packageRules(packageFieldsSchema);
+export type CreatePackageRequest = z.infer<typeof createPackageRequestSchema>;
+
+// PATCH /api/v1/admin/packages/:packageId (people who bought it keep the old terms)
+export const updatePackageRequestSchema = packageRules(packageFieldsSchema.partial());
+export type UpdatePackageRequest = z.infer<typeof updatePackageRequestSchema>;
+
+// GET /api/v1/packages — packages on sale, in the admins' order
+export interface PackageResponse {
+  id: string;
+  name: string;
+  description: string | null;
+  price: number;
+  durationDays: number;
+  freeQuickConsults: number;
+  bookingDiscountPercent: number;
+  bookingDiscountMax: number | null;
+}
+
+// GET /api/v1/admin/packages
+export interface AdminPackageResponse extends PackageResponse {
+  isActive: boolean;
+  sortOrder: number;
+  /** Paid purchases (renewals included). */
+  soldCount: number;
+  /** What those purchases brought in, in BDT. */
+  revenue: number;
+  /** People whose running package is this one. */
+  activeSubscribers: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type SubscriptionPurchaseStatus = 'PENDING_PAYMENT' | 'PAID' | 'CANCELLED' | 'REFUNDED';
+
+export interface SubscriptionPurchaseResponse {
+  id: string;
+  packageId: string;
+  packageName: string;
+  price: number;
+  durationDays: number;
+  freeQuickConsults: number;
+  status: SubscriptionPurchaseStatus;
+  periodStart: string | null;
+  periodEnd: string | null;
+  paidAt: string | null;
+  createdAt: string;
+}
+
+export interface ActiveSubscription {
+  packageId: string;
+  packageName: string;
+  startsAt: string;
+  endsAt: string;
+  freeConsultsLeft: number;
+  bookingDiscountPercent: number;
+  bookingDiscountMax: number | null;
+}
+
+// GET /api/v1/packages/mine
+export interface MySubscriptionResponse {
+  /** Null when I have never had one, or it has ended. */
+  active: ActiveSubscription | null;
+  /** Purchases that went through, newest first. */
+  history: SubscriptionPurchaseResponse[];
+}
+
+// GET /api/v1/packages/checkout-preview?purpose=&referenceId=
+export const packageCheckoutPreviewQuerySchema = z.object({
+  purpose: paymentPurposeSchema,
+  referenceId: z.uuid(),
+});
+export type PackageCheckoutPreviewQuery = z.infer<typeof packageCheckoutPreviewQuerySchema>;
+
+export type PackageNotApplicableReason =
+  /** No running package. */
+  | 'NO_PACKAGE'
+  /** Packages do not cover this kind of payment. */
+  | 'PURPOSE'
+  /** Quick consult: the free consults are used up. */
+  | 'NO_FREE_CONSULTS'
+  /** Booking: the package has no booking discount, or the price is too low for one. */
+  | 'TOO_SMALL';
+
+export interface PackageCheckoutPreviewResponse {
+  packageName: string | null;
+  listAmount: number;
+  /** What the package takes off (the whole price for a free quick consult). */
+  discountAmount: number;
+  payAmount: number;
+  /** A quick consult the package covers in full. */
+  free: boolean;
+  freeConsultsLeft: number;
+  notApplicableReason: PackageNotApplicableReason | null;
+}
+
+/**
+ * What a running package takes off a payment. Quick consults are free while free
+ * consults are left; bookings get the package's percentage (capped), never below
+ * MIN_CHARGE_BDT. Shared by the API (which decides) and the app (preview).
+ */
+export function quotePackage(
+  subscription: {
+    freeConsultsLeft: number;
+    bookingDiscountPercent: number;
+    bookingDiscountMax: number | { toString(): string } | null;
+  },
+  purpose: PaymentPurpose,
+  listAmount: number,
+): { discount: number; free: boolean; reason: PackageNotApplicableReason | null } {
+  if (purpose === 'QUICK_CONSULT') {
+    return subscription.freeConsultsLeft > 0
+      ? { discount: listAmount, free: true, reason: null }
+      : { discount: 0, free: false, reason: 'NO_FREE_CONSULTS' };
+  }
+  if (purpose !== 'APPOINTMENT') return { discount: 0, free: false, reason: 'PURPOSE' };
+  let raw = (listAmount * subscription.bookingDiscountPercent) / 100;
+  if (subscription.bookingDiscountMax !== null) raw = Math.min(raw, Number(subscription.bookingDiscountMax));
+  const discount = Math.floor(Math.min(raw, listAmount - MIN_CHARGE_BDT) * 100) / 100;
+  return discount > 0
+    ? { discount, free: false, reason: null }
+    : { discount: 0, free: false, reason: 'TOO_SMALL' };
+}
+
+// POST /api/v1/packages/:packageId/purchase → then POST /payments { purpose: SUBSCRIPTION }
+export interface StartPackagePurchaseResponse {
+  purchase: SubscriptionPurchaseResponse;
 }

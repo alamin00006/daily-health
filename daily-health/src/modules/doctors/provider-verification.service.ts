@@ -167,12 +167,15 @@ export class ProviderVerificationService {
         channels: ['IN_APP'],
       },
     ]);
-    const account = await this.accounts.findById(userId);
+    const [account, lang] = await Promise.all([
+      this.accounts.findById(userId),
+      this.accounts.languageOf(userId),
+    ]);
     if (!account?.email) return;
     await this.emails.enqueue(
       rejectionReason
-        ? providerRejectedEmail(account.email, name, rejectionReason)
-        : providerVerifiedEmail(account.email, name),
+        ? providerRejectedEmail(account.email, name, rejectionReason, lang)
+        : providerVerifiedEmail(account.email, name, lang),
     );
   }
 }

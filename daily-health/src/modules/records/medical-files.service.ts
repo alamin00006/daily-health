@@ -163,18 +163,17 @@ export class MedicalFilesService {
         })
       : null;
     this.audit(userId, access, 'medical-file.list', access.profile.id, { type: 'LAB_TESTS' });
+    const otherTitle = other ? this.encryption.decrypt(other.title, TITLE_CONTEXT) : null;
     return groups
       .map((g) => {
         const code = g.testCode as LabTestCode;
+        const isOther = code === 'OTHER';
         return {
           testCode: code,
           name:
             labTestName(code) ??
-            (other
-              ? g._count._all > 1
-                ? `${this.encryption.decrypt(other.title, TITLE_CONTEXT)} ও অন্যান্য`
-                : this.encryption.decrypt(other.title, TITLE_CONTEXT)
-              : 'অন্যান্য'),
+            (otherTitle ? (g._count._all > 1 ? `${otherTitle} ও অন্যান্য` : otherTitle) : 'অন্যান্য'),
+          otherTitle: isOther ? otherTitle : null,
           count: g._count._all,
           latestReportDate: g._max.reportDate?.toISOString().slice(0, 10) ?? null,
         };

@@ -8,13 +8,13 @@
   "type": "module",
   "scripts": {
     "prebuild": "prisma generate",
-    "build": "nest build",
+    "build": "node init && nest build",
     "deploy": "nest deploy",
     "format": "prettier --write \"src/**/*.ts\" prisma.config.ts",
-    "start": "nest start",
-    "start:dev": "nest start --watch",
-    "start:debug": "nest start --debug --watch",
-    "start:prod": "node dist/main",
+    "start": "node init && nest start",
+    "start:dev": "node init && nest start --watch",
+    "start:debug": "node init && nest start --debug --watch",
+    "start:prod": "node init && node dist/main",
     "lint": "oxlint --type-aware src/",
     "postinstall": "prisma generate",
     "prisma:generate": "prisma generate",
@@ -25,7 +25,9 @@
     "db:deploy": "prisma migrate deploy",
     "db:status": "prisma migrate status",
     "db:studio": "prisma studio",
-    "db:seed": "prisma db seed"
+    "db:seed": "prisma db seed",
+    "db:seed:womens-topics": "tsx prisma/seed/seed-womens-topics.ts",
+    "db:seed:home-ads": "tsx prisma/seed/seed-home-ads.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1168.0",

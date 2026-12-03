@@ -29,6 +29,7 @@ import type {
 import { ProviderDirectoryService } from '../doctors/provider-directory.service.js';
 import { NotificationDeliveryService } from '../notifications/notification-delivery.service.js';
 import { PaymentsErrorCode } from './payments-error-codes.js';
+import { localDigits, tr, type Lang } from '../../common/i18n/local-text.js';
 
 const ACCOUNT_CONTEXT = 'payments.ProviderPayoutAccount.accountNumber';
 const PAYOUT_INCLUDE = { _count: { select: { earnings: true } } } satisfies Prisma.PayoutInclude;
@@ -270,7 +271,12 @@ export class EarningsService {
           userId: provider.userId,
           type: 'payout.paid',
           title: 'পেআউট পাঠানো হয়েছে',
-          body: `${payout.payoutNo}: ৳${payout.amount.toFixed(0)} · রেফারেন্স ${reference}`,
+          body: (lang: Lang) =>
+            tr(lang, '{{payoutNo}}: ৳{{amount}} · রেফারেন্স {{reference}}', {
+              payoutNo: payout.payoutNo,
+              amount: localDigits(lang, payout.amount.toFixed(0)),
+              reference,
+            }),
           channels: ['IN_APP'],
         },
       ]);

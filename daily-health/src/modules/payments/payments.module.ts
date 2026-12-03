@@ -20,6 +20,8 @@ import {
 import { PaymentsController } from './payments.controller.js';
 import { PaymentsService } from './payments.service.js';
 import { RefundsService } from './refunds.service.js';
+import { AdminPackagesController, PackagesController } from './subscriptions.controller.js';
+import { SubscriptionsService } from './subscriptions.service.js';
 
 /**
  * Payments through an aggregator (schema `payments`): checkout, verification,
@@ -42,6 +44,8 @@ import { RefundsService } from './refunds.service.js';
     AdminPaymentsController,
     CouponsController,
     AdminCouponsController,
+    PackagesController,
+    AdminPackagesController,
   ],
   providers: [
     ShurjoPayGatewayService,
@@ -52,9 +56,10 @@ import { RefundsService } from './refunds.service.js';
     RefundsService,
     EarningsService,
     CouponsService,
+    SubscriptionsService,
     PaymentMaintenanceProcessor,
     StaffRoleGuard,
   ],
-  exports: [PayableRegistryService, PaymentsService, RefundsService, CouponsService],
+  exports: [PayableRegistryService, PaymentsService, RefundsService, CouponsService, SubscriptionsService],
 })
 export class PaymentsModule {}

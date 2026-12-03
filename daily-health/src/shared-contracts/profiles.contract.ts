@@ -139,4 +139,14 @@ export interface MeResponse {
   isGuest: boolean;
   /** The caller's own profile (relation SELF), if created. */
   ownProfileId: string | null;
+  /** Language of push, SMS and email for this account. */
+  language: AppLanguageCode;
 }
+
+/** The app's languages; the account keeps the one the phone uses. */
+export const appLanguageSchema = z.enum(['bn', 'en']);
+export type AppLanguageCode = z.infer<typeof appLanguageSchema>;
+
+// PATCH /api/v1/me/language (guests too)
+export const updateLanguageRequestSchema = z.object({ language: appLanguageSchema });
+export type UpdateLanguageRequest = z.infer<typeof updateLanguageRequestSchema>;

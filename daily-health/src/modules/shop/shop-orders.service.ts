@@ -33,6 +33,7 @@ import { ShopCartService, deliveryChargeFor } from './shop-cart.service.js';
 import { ShopErrorCode } from './shop-error-codes.js';
 import { ShopSettingsService } from './shop-settings.service.js';
 import { ShopStockService } from './shop-stock.service.js';
+import { tr, type Lang } from '../../common/i18n/local-text.js';
 
 export const SHOP_ORDER_HOLDS_QUEUE = 'shop-order-holds';
 export const EXPIRE_ORDER_HOLD_JOB = 'expire-order-hold';
@@ -543,8 +544,11 @@ export class ShopOrdersService implements OnModuleInit {
           userId: order.userId,
           patientId: order.patientId,
           type: 'shop.order',
-          title: `অর্ডার ${order.code}`,
-          body: note && (status === 'CANCELLED' || status === 'RETURNED') ? `${STATUS_TEXT[status]}: ${note}` : STATUS_TEXT[status],
+          title: (lang: Lang) => tr(lang, 'অর্ডার {{code}}', { code: order.code }),
+          body: (lang: Lang) =>
+            note && (status === 'CANCELLED' || status === 'RETURNED')
+              ? `${tr(lang, STATUS_TEXT[status])}: ${note}`
+              : tr(lang, STATUS_TEXT[status]),
           data: { screen: 'shop-order', orderId: order.id },
           channels: ['PUSH', 'IN_APP'],
         },
@@ -562,7 +566,10 @@ export class ShopOrdersService implements OnModuleInit {
         staff.map((userId) => ({
           userId,
           type: 'shop.staff',
-          title: prescriptionOnly ? `প্রেসক্রিপশন দেখুন: ${order.code}` : `নতুন অর্ডার ${order.code}`,
+          title: (lang: Lang) =>
+            prescriptionOnly
+              ? tr(lang, 'প্রেসক্রিপশন দেখুন: {{code}}', { code: order.code })
+              : tr(lang, 'নতুন অর্ডার {{code}}', { code: order.code }),
           body: 'প্যানেলের অর্ডার তালিকা দেখুন',
           data: { screen: 'staff-shop-order', orderId: order.id },
           channels: ['PUSH', 'IN_APP'],

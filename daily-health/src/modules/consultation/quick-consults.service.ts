@@ -50,6 +50,7 @@ import {
   QuickConsultSettingsService,
   requiredGenderFor,
 } from './quick-consult-settings.service.js';
+import { providerTitle as localProviderTitle, tr, type Lang } from '../../common/i18n/local-text.js';
 
 /** Time to pay after starting a quick consult. */
 const PAYMENT_HOLD_MS = 15 * 60_000;
@@ -362,7 +363,8 @@ export class QuickConsultsService implements OnModuleInit {
     this.consultations.audit(userId, ongoing, 'consultation.quick.accept');
     await this.consultations.announce(ongoing, {
       type: 'consultation.started',
-      title: `${doctor} যোগ দিয়েছেন`,
+      title: (lang: Lang) =>
+        tr(lang, '{{doctor}} যোগ দিয়েছেন', { doctor: localProviderTitle(lang, provider) }),
       body: 'চ্যাট খুলে কথা বলুন।',
     });
     await this.queueChanged(row.quickKind);

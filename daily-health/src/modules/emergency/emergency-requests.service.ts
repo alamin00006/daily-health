@@ -33,6 +33,7 @@ import { PatientProfilesService } from '../users/patient-profiles.service.js';
 import { ProfileAccessService, type ProfileAccess } from '../users/profile-access.service.js';
 import { EmergencyContactsService, toResponse as contactResponse } from './emergency-contacts.service.js';
 import { EmergencyErrorCode } from './emergency-error-codes.js';
+import { tr, type Lang, type LocalText } from '../../common/i18n/local-text.js';
 
 const TYPE_TEXT: Record<EmergencyType, string> = {
   SOS: 'জরুরি সাহায্য',
@@ -149,7 +150,7 @@ export class EmergencyRequestsService {
     const updated = await this.transition(row, LIVE, { status: 'CANCELLED', closedAt: new Date() });
     this.audit(userId, access.profile.id, 'emergency.cancel', row.id);
     this.publish(updated, false);
-    await this.notifyFamily(updated, access.profile, userId, 'emergency.cancelled', `${updated.code} বাতিল করা হয়েছে`, 'জরুরি অনুরোধটি পরিবারের একজন বাতিল করেছেন।');
+    await this.notifyFamily(updated, access.profile, userId, 'emergency.cancelled', (lang: Lang) => tr(lang, '{{code}} বাতিল করা হয়েছে', { code: updated.code }), 'জরুরি অনুরোধটি পরিবারের একজন বাতিল করেছেন।');
     return this.toResponse(updated, access.profile);
   }
 
@@ -215,7 +216,8 @@ export class EmergencyRequestsService {
       this.contacts.listFor(profile.id),
       this.accounts.activeStaffUserIds(),
     ]);
-    const requester = names.get(userId) ?? 'পরিবারের একজন';
+    const requesterName = names.get(userId);
+    const requester = (lang: Lang) => requesterName ?? tr(lang, 'পরিবারের একজন');
     const place = placeText(row);
     const family = [...new Set([...recipients, ...(profile.linkedUserId ? [profile.linkedUserId] : [])])].filter(
       (id) => id !== userId,
@@ -230,8 +232,13 @@ export class EmergencyRequestsService {
           userId: recipient,
           patientId: profile.id,
           type: 'emergency.raised',
-          title: `জরুরি: ${profile.fullName}`,
-          body: `${requester} ${TYPE_TEXT[row.type]} চেয়েছেন (${row.code})।${place ? ` অবস্থান: ${place}` : ''}`,
+          title: (lang: Lang) => tr(lang, 'জরুরি: {{name}}', { name: profile.fullName }),
+          body: (lang: Lang) =>
+            tr(lang, '{{requester}} {{what}} চেয়েছেন ({{code}})।', {
+              requester: requester(lang),
+              what: tr(lang, TYPE_TEXT[row.type]),
+              code: row.code,
+            }) + (place ? tr(lang, ' অবস্থান: {{place}}', { place }) : ''),
           data,
           channels: ['PUSH' as const, 'IN_APP' as const, 'SMS' as const],
           urgent: true,
@@ -239,8 +246,8 @@ export class EmergencyRequestsService {
         ...staff.map((recipient) => ({
           userId: recipient,
           type: 'emergency.staff',
-          title: `নতুন জরুরি অনুরোধ ${row.code}`,
-          body: `${TYPE_TEXT[row.type]} · প্যানেলের জরুরি তালিকা দেখুন`,
+          title: (lang: Lang) => tr(lang, 'নতুন জরুরি অনুরোধ {{code}}', { code: row.code }),
+          body: (lang: Lang) => tr(lang, '{{what}} · প্যানেলের জরুরি তালিকা দেখুন', { what: tr(lang, TYPE_TEXT[row.type]) }),
           data: { screen: 'staff-emergency', requestId: row.id },
           channels: ['PUSH' as const, 'IN_APP' as const],
           urgent: true,
@@ -274,7 +281,14 @@ export class EmergencyRequestsService {
     this.audit(staffUserId, row.patientId, action, row.id);
     this.publish(row, false);
     if (profile) {
-      await this.notifyFamily(row, profile, null, notificationType, `${row.code}: ${title}`, row.handlerNote ?? title);
+      await this.notifyFamily(
+        row,
+        profile,
+        null,
+        notificationType,
+        (lang: Lang) => `${row.code}: ${tr(lang, title)}`,
+        row.handlerNote ?? ((lang: Lang) => tr(lang, title)),
+      );
     }
   }
 
@@ -284,8 +298,8 @@ export class EmergencyRequestsService {
     profile: PatientProfile,
     exceptUserId: string | null,
     type: string,
-    title: string,
-    body: string,
+    title: LocalText,
+    body: LocalText,
   ): Promise<void> {
     const recipients = await this.familyOf(row, profile);
     const targets = recipients.filter((id) => id !== exceptUserId);

@@ -7,6 +7,9 @@ import type { PrismaService } from '../../src/core/prisma/prisma.service.js';
 import type { ReadableIdService } from '../../src/core/readable-ids/readable-id.service.js';
 import { PROVIDER_DEMO_EMAILS } from './seed-doctors-demo.js';
 
+/** Also listed on the women's health "period" topic page (seed-womens-topics-demo.ts). */
+export const PERIOD_PAIN_TIP_TITLE = 'পিরিয়ডের ব্যথায় কী করবেন';
+
 export const STAFF_DEMO_EMAILS = {
   moderator: 'moderator.demo@example.com',
 } as const;
@@ -15,6 +18,7 @@ const TIPS: {
   title: string;
   body: string;
   category: 'GENERAL' | 'NUTRITION' | 'WOMEN' | 'CHILD' | 'MENTAL';
+  womensTopic?: 'PERIOD';
   byDoctor?: string;
   daysAgo: number;
   draft?: boolean;
@@ -43,10 +47,11 @@ const TIPS: {
     daysAgo: 5,
   },
   {
-    title: 'পিরিয়ডের ব্যথায় কী করবেন',
+    title: PERIOD_PAIN_TIP_TITLE,
     body:
       'তলপেটে গরম পানির সেঁক দিন, হালকা হাঁটাহাঁটি করুন আর পর্যাপ্ত পানি খান। ব্যথা যদি প্রতিবার খুব বেশি হয়, দৈনন্দিন কাজ বন্ধ হয়ে যায়, বা পিরিয়ড অনিয়মিত হয়, তাহলে একজন স্ত্রীরোগ বিশেষজ্ঞকে দেখান।',
     category: 'WOMEN',
+    womensTopic: 'PERIOD',
     byDoctor: PROVIDER_DEMO_EMAILS.farhana,
     daysAgo: 7,
   },
@@ -134,6 +139,7 @@ export async function seedStaffContentDemo(
         title: tip.title,
         body: tip.body,
         category: tip.category,
+        womensTopic: tip.womensTopic ?? null,
         authorProviderId: tip.byDoctor ? (providerByEmail.get(tip.byDoctor) ?? null) : null,
         status: tip.draft ? 'DRAFT' : 'PUBLISHED',
         publishedAt: tip.draft ? null : at,

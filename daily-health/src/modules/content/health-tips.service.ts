@@ -40,6 +40,7 @@ export class HealthTipsService {
       where: {
         status: 'PUBLISHED',
         ...(query.category ? { category: query.category } : {}),
+        ...(query.womensTopic ? { womensTopic: query.womensTopic } : {}),
         ...afterCursor('publishedAt', query.cursor),
       },
       orderBy: [{ publishedAt: 'desc' }, { id: 'desc' }],
@@ -64,6 +65,7 @@ export class HealthTipsService {
       where: {
         ...(query.status ? { status: query.status } : {}),
         ...(query.category ? { category: query.category } : {}),
+        ...(query.womensTopic ? { womensTopic: query.womensTopic } : {}),
         ...afterCursor('updatedAt', query.cursor),
       },
       orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
@@ -84,6 +86,7 @@ export class HealthTipsService {
         title: input.title,
         body: input.body,
         category: input.category,
+        womensTopic: input.category === 'WOMEN' ? (input.womensTopic ?? null) : null,
         authorProviderId: input.authorProviderId ?? null,
         createdByUserId: userId,
       },
@@ -92,14 +95,25 @@ export class HealthTipsService {
   }
 
   async update(tipId: string, input: UpdateHealthTipRequest): Promise<StaffHealthTipResponse> {
-    await this.require(tipId);
+    const row = await this.require(tipId);
     if (input.authorProviderId !== undefined) await this.checkAuthor(input.authorProviderId);
+    // A women's health topic belongs to WOMEN tips only: moving a tip to another
+    // category drops its topic, and a topic cannot be set on a non-WOMEN tip.
+    const category = input.category ?? row.category;
+    if (input.womensTopic && category !== 'WOMEN') {
+      throw new AppException('VALIDATION_FAILED', "A women's health topic needs the category WOMEN", HttpStatus.BAD_REQUEST, {
+        issues: [{ path: 'womensTopic', code: 'custom', message: "A women's health topic needs the category WOMEN" }],
+      });
+    }
+    const womensTopic =
+      category !== 'WOMEN' ? null : input.womensTopic !== undefined ? input.womensTopic : row.womensTopic;
     await this.prisma.healthTip.update({
       where: { id: tipId },
       data: {
         ...(input.title !== undefined ? { title: input.title } : {}),
         ...(input.body !== undefined ? { body: input.body } : {}),
         ...(input.category !== undefined ? { category: input.category } : {}),
+        womensTopic,
         ...(input.authorProviderId !== undefined ? { authorProviderId: input.authorProviderId } : {}),
       },
     });
@@ -180,6 +194,7 @@ export class HealthTipsService {
         title: row.title,
         body: row.body,
         category: row.category,
+        womensTopic: row.womensTopic,
         imageUrl: row.imageStorageKey ? this.uploads.thumbnailUrl(row.imageStorageKey, 800) : null,
         imageThumbnailUrl: row.imageStorageKey ? this.uploads.thumbnailUrl(row.imageStorageKey, 200) : null,
         author: author

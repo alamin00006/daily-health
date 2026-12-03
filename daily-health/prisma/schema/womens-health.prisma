@@ -43,19 +43,23 @@ model PeriodCycle {
 }
 
 model DailyLog {
-  id        String   @id @default(uuid(7)) @db.Uuid
+  id            String   @id @default(uuid(7)) @db.Uuid
   /// ref users.PatientProfile
-  patientId String   @db.Uuid
-  date      DateTime @db.Date
+  patientId     String   @db.Uuid
+  date          DateTime @db.Date
   /// enc: NONE / SPOTTING / LIGHT / MEDIUM / HEAVY
-  flow      Bytes?
+  flow          Bytes?
   /// enc: HAPPY / CALM / SAD / IRRITABLE / ANXIOUS
-  mood      Bytes?
+  mood          Bytes?
   /// enc: JSON array of symptoms
-  symptoms  Bytes?
+  symptoms      Bytes?
   /// enc
-  note      Bytes?
-  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  note          Bytes?
+  /// enc: NEGATIVE / POSITIVE (home ovulation test)
+  ovulationTest Bytes?
+  /// enc: basal body temperature in °C, e.g. "36.55"
+  temperature   Bytes?
+  updatedAt     DateTime @updatedAt @db.Timestamptz(3)
 
   @@unique([patientId, date])
   @@schema("womens_health")

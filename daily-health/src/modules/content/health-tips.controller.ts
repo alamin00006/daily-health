@@ -45,7 +45,7 @@ export class HealthTipsController {
   constructor(private readonly tips: HealthTipsService) {}
 
   @Get()
-  @ApiOperation({ summary: 'Published tips, newest first (guests too)' })
+  @ApiOperation({ summary: "Published tips, newest first (guests too); filter by category or women's health topic" })
   list(
     @Query(new ZodValidationPipe(listHealthTipsQuerySchema)) query: ListHealthTipsQuery,
   ): Promise<PaginatedResponse<HealthTipResponse>> {

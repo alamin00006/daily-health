@@ -117,6 +117,7 @@ export class ProfileInvitesService {
         profileName: profile.fullName,
         role: input.role,
         expiresInDays: INVITE_TTL_DAYS,
+        lang: await this.accounts.languageOf(existingAccount?.id ?? actorUserId),
       }),
     );
     emitAuditEvent(this.events, {

@@ -28,4 +28,14 @@ export const PaymentsErrorCode = {
   /** Admin: another coupon has this code. */
   COUPON_CODE_TAKEN: 'COUPON_CODE_TAKEN',
   COUPON_NOT_FOUND: 'COUPON_NOT_FOUND',
+  /** No running package (it ended, or was never bought). */
+  PACKAGE_NOT_ACTIVE: 'PACKAGE_NOT_ACTIVE',
+  /** The package does not cover this payment (details.reason: PackageNotApplicableReason). */
+  PACKAGE_NOT_APPLICABLE: 'PACKAGE_NOT_APPLICABLE',
+  /** Off sale, or not found. */
+  PACKAGE_NOT_AVAILABLE: 'PACKAGE_NOT_AVAILABLE',
+  /** A different package is still running; only the same one can be renewed. */
+  PACKAGE_ALREADY_ACTIVE: 'PACKAGE_ALREADY_ACTIVE',
+  /** Packages are bought from the buyer's own profile; there is none yet. */
+  PACKAGE_PROFILE_REQUIRED: 'PACKAGE_PROFILE_REQUIRED',
 } as const;

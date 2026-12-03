@@ -1,17 +1,17 @@
 import { addDays } from '../../common/time/dhaka-time.js';
 import type { CyclePhase } from '../../shared-contracts/womens-health.contract.js';
 
-/** Cycle lengths outside this range are gaps in logging or typos, not cycles. */
-const MIN_CYCLE_DAYS = 15;
-const MAX_CYCLE_DAYS = 60;
-const MAX_PERIOD_DAYS = 15;
-/** Only recent cycles shape the average. */
-const RECENT_CYCLES = 6;
-/** The luteal phase is ~14 days for most people, so ovulation ≈ next start − 14. */
+/**
+ * Ovulation day ≈ cycle length − 14 (the luteal phase is ~14 days), counted with the
+ * period's first day as day 1: a 28-day cycle ovulates on day 14 (owner's Flo guide, 2026-12-03).
+ */
 const LUTEAL_DAYS = 14;
-/** Sperm survive ~5 days: fertile window = ovulation − 5 … ovulation + 1. */
+/**
+ * Sperm survive ~5 days and the egg only 12–24 hours, so the fertile window is the
+ * 5 days before ovulation and ovulation day itself (owner's Flo guide, 2026-12-03).
+ */
 const FERTILE_BEFORE = 5;
-const FERTILE_AFTER = 1;
+const FERTILE_AFTER = 0;
 
 export interface PeriodDates {
   startDate: string;
@@ -23,7 +23,13 @@ export interface CycleStats {
   avgPeriodDays: number;
 }
 
-export interface CyclePrediction extends CycleStats {
+export interface CycleStatsWithRange extends CycleStats {
+  /** Shortest and longest logged cycle; null with fewer than 2. */
+  minCycleDays: number | null;
+  maxCycleDays: number | null;
+}
+
+export interface CyclePrediction extends CycleStatsWithRange {
   cycleDay: number | null;
   phase: CyclePhase;
   nextPeriodStart: string | null;
@@ -53,23 +59,25 @@ export function periodLength(p: PeriodDates): number | null {
 /**
  * Averages from the logged periods (ascending by start), falling back to the
  * user's own settings until there is data: one real cycle is enough to beat a
- * default, since the user can always correct it.
+ * default, since the user can always correct it. Every logged cycle counts, as in
+ * the owner's Flo guide (section 3: sum of all cycle lengths ÷ number of cycles).
  */
-export function cycleStats(periods: readonly PeriodDates[], fallback: CycleStats): CycleStats {
-  const cycles = cycleLengths(periods)
-    .filter((n): n is number => n !== null && n >= MIN_CYCLE_DAYS && n <= MAX_CYCLE_DAYS)
-    .slice(-RECENT_CYCLES);
-  const lengths = periods
-    .map(periodLength)
-    .filter((n): n is number => n !== null && n >= 1 && n <= MAX_PERIOD_DAYS)
-    .slice(-RECENT_CYCLES);
+export function cycleStats(periods: readonly PeriodDates[], fallback: CycleStats): CycleStatsWithRange {
+  const cycles = cycleLengths(periods).filter((n): n is number => n !== null && n > 0);
+  const lengths = periods.map(periodLength).filter((n): n is number => n !== null && n >= 1);
   return {
     avgCycleDays: cycles.length ? Math.round(mean(cycles)) : fallback.avgCycleDays,
     avgPeriodDays: lengths.length ? Math.round(mean(lengths)) : fallback.avgPeriodDays,
+    minCycleDays: cycles.length >= 2 ? Math.min(...cycles) : null,
+    maxCycleDays: cycles.length >= 2 ? Math.max(...cycles) : null,
   };
 }
 
-/** Where today falls and what comes next. `periods` ascending by start. */
+/**
+ * Where today falls and what comes next, by the owner's Flo guide only: next period =
+ * last start + average cycle, ovulation on cycle day (average − 14). Logged ovulation
+ * tests and temperatures are kept but do not move these dates. `periods` ascending by start.
+ */
 export function predictCycle(periods: readonly PeriodDates[], fallback: CycleStats, today: string): CyclePrediction {
   const stats = cycleStats(periods, fallback);
   const last = periods.at(-1);
@@ -89,7 +97,8 @@ export function predictCycle(periods: readonly PeriodDates[], fallback: CycleSta
 
   const cycleDay = daysBetween(last.startDate, today) + 1;
   const nextPeriodStart = addDays(last.startDate, stats.avgCycleDays);
-  const ovulationDate = addDays(nextPeriodStart, -LUTEAL_DAYS);
+  // Day N of the cycle is start + (N − 1) days.
+  const ovulationDate = addDays(last.startDate, stats.avgCycleDays - LUTEAL_DAYS - 1);
   const fertileStart = addDays(ovulationDate, -FERTILE_BEFORE);
   const fertileEnd = addDays(ovulationDate, FERTILE_AFTER);
   // An open period counts as going on until its usual length has passed.
@@ -97,7 +106,8 @@ export function predictCycle(periods: readonly PeriodDates[], fallback: CycleSta
 
   let phase: CyclePhase;
   if (today <= currentPeriodEnd) phase = 'PERIOD';
-  else if (today >= nextPeriodStart) phase = 'LATE';
+  // Late only once the expected day has passed (owner's Flo guide, 2026-12-03).
+  else if (today > nextPeriodStart) phase = 'LATE';
   else if (today >= fertileStart && today <= fertileEnd) phase = 'FERTILE';
   else if (today < fertileStart) phase = 'FOLLICULAR';
   else phase = 'LUTEAL';
@@ -113,6 +123,19 @@ export function predictCycle(periods: readonly PeriodDates[], fallback: CycleSta
     fertileEnd,
     daysUntilNextPeriod: daysBetween(today, nextPeriodStart),
   };
+}
+
+/**
+ * What the app would have predicted for each period's start, from the periods
+ * before it (the guide, section 7: compare the estimate with the real date).
+ * Ascending in, ascending out; the first period has nothing to compare with.
+ */
+export function predictedStarts(periods: readonly PeriodDates[], fallback: CycleStats): (string | null)[] {
+  return periods.map((_, i) => {
+    if (i === 0) return null;
+    const before = periods.slice(0, i);
+    return addDays(before[i - 1]!.startDate, cycleStats(before, fallback).avgCycleDays);
+  });
 }
 
 /** Naegele's rule: due date = LMP + 280 days. */

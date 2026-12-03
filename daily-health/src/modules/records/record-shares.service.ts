@@ -18,6 +18,7 @@ import { PatientProfilesService } from '../users/patient-profiles.service.js';
 import type { ProfileAccess } from '../users/profile-access.service.js';
 import { MedicalFilesService } from './medical-files.service.js';
 import { RecordsErrorCode } from './records-error-codes.js';
+import { localDigits, tr, type Lang } from '../../common/i18n/local-text.js';
 
 const DAY_MS = 24 * 3_600_000;
 
@@ -74,7 +75,11 @@ export class RecordSharesService {
         type: 'records.shared',
         title: 'রোগী রিপোর্ট দেখার অনুমতি দিয়েছেন',
         // The patient's name only: no test names or results in push text.
-        body: `${access.profile.fullName} (${access.profile.patientCode}) তাঁর রিপোর্ট আর প্রেসক্রিপশন আপনাকে দেখতে দিয়েছেন।`,
+        body: (lang: Lang) =>
+          tr(lang, '{{name}} ({{code}}) তাঁর রিপোর্ট আর প্রেসক্রিপশন আপনাকে দেখতে দিয়েছেন।', {
+            name: access.profile.fullName,
+            code: access.profile.patientCode,
+          }),
         data: { screen: 'shared-records', patientId: access.profile.id },
         channels: ['PUSH', 'IN_APP'],
       },

@@ -11,6 +11,18 @@ enum TipCategory {
   @@schema("content")
 }
 
+/// Topics of the app's women's health landing page (owner's design, 2026-12-03).
+enum WomensTopic {
+  PERIOD
+  REPRODUCTIVE
+  NUTRITION_FITNESS
+  PREVENTION
+  MIND
+  LIFE_STAGES
+
+  @@schema("content")
+}
+
 enum TipStatus {
   DRAFT
   PUBLISHED
@@ -25,6 +37,8 @@ model HealthTip {
   /// Public WebP (public R2 bucket), served from its custom domain.
   imageStorageKey  String?
   category         TipCategory @default(GENERAL)
+  /// Only on WOMEN tips: the women's health topic page that lists it.
+  womensTopic      WomensTopic?
   /// ref providers.Provider: the doctor credited for it, optional.
   authorProviderId String?     @db.Uuid
   status           TipStatus   @default(DRAFT)
@@ -35,5 +49,37 @@ model HealthTip {
   updatedAt        DateTime    @updatedAt @db.Timestamptz(3)
 
   @@index([status, publishedAt(sort: Desc)])
+  @@index([womensTopic, status, publishedAt(sort: Desc)])
+  @@schema("content")
+}
+
+enum HomeAdLinkType {
+  NONE
+  SCREEN
+  DOCTOR
+  URL
+
+  @@schema("content")
+}
+
+/// Small picture ads on the app's home (owner's decision, 2026-12-03); admins manage them.
+model HomeAd {
+  id              String         @id @default(uuid(7)) @db.Uuid
+  title           String
+  /// Public WebP. Ads without one are not shown.
+  imageStorageKey String?
+  linkType        HomeAdLinkType @default(NONE)
+  /// App screen path, ref providers.Provider id, or https URL; null with NONE (CHECK).
+  linkValue       String?
+  sortOrder       Int            @default(0)
+  isActive        Boolean        @default(true)
+  startsAt        DateTime?      @db.Timestamptz(3)
+  endsAt          DateTime?      @db.Timestamptz(3)
+  /// ref auth.User (staff)
+  createdByUserId String         @db.Uuid
+  createdAt       DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime       @updatedAt @db.Timestamptz(3)
+
+  @@index([isActive, sortOrder])
   @@schema("content")
 }

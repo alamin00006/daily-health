@@ -7,7 +7,6 @@ import {
   type PaymentRefundRequestedEvent,
 } from '../../common/events/booking-events.js';
 import { AppException } from '../../common/errors/app-exception.js';
-import { toBanglaDigits } from '../../common/formatting/bangla-digits.js';
 import {
   afterCursor,
   toKeysetPage,
@@ -23,9 +22,11 @@ import type {
 import { NotificationDeliveryService } from '../notifications/notification-delivery.service.js';
 import type { RefundResult } from './gateways/payment-gateway.js';
 import { CouponsService } from './coupons.service.js';
+import { SubscriptionsService } from './subscriptions.service.js';
 import { PaymentGatewaysService } from './payment-gateways.service.js';
 import { transactionRow } from './payments.service.js';
 import { PaymentsErrorCode } from './payments-error-codes.js';
+import { localDigits, tr, type Lang } from '../../common/i18n/local-text.js';
 
 /** Marks a refund that was handed to an admin (gateway without a refund API). */
 const MANUAL = 'MANUAL_REFUND_REQUIRED';
@@ -50,6 +51,7 @@ export class RefundsService {
     private readonly gateways: PaymentGatewaysService,
     private readonly delivery: NotificationDeliveryService,
     private readonly coupons: CouponsService,
+    private readonly subscriptions: SubscriptionsService,
   ) {}
 
   @OnEvent(APPOINTMENT_CANCELLED_EVENT, { async: true, promisify: true })
@@ -80,6 +82,19 @@ export class RefundsService {
       include: { refunds: true },
     });
     if (!payment) return;
+    if (payment.amount.isZero()) {
+      // A quick consult the package covered: nothing to send back but the free consult.
+      if (!payment.subscriptionId) return;
+      const subscriptionId = payment.subscriptionId;
+      await this.prisma.$transaction(async (tx) => {
+        const closed = await tx.payment.updateMany({
+          where: { id: payment.id, status: 'SUCCESS' },
+          data: { status: 'REFUNDED', failureReason: reason.slice(0, 200) },
+        });
+        if (closed.count === 1) await this.subscriptions.giveBackFreeConsult(tx, subscriptionId);
+      });
+      return;
+    }
     const open = payment.refunds
       .filter((r) => r.status !== 'FAILED')
       .reduce((sum, r) => sum.plus(r.amount), new Prisma.Decimal(0));
@@ -278,7 +293,11 @@ export class RefundsService {
           patientId: done.patientId,
           type: 'payment.refunded',
           title: 'টাকা ফেরত দেওয়া হয়েছে',
-          body: `৳${toBanglaDigits(refund.amount.toFixed(0))} ফেরত গেছে (রসিদ ${done.invoiceNo})। ব্যাংক বা ওয়ালেটে পৌঁছাতে কয়েক দিন লাগতে পারে।`,
+          body: (lang: Lang) =>
+            tr(lang, '৳{{amount}} ফেরত গেছে (রসিদ {{invoiceNo}})। ব্যাংক বা ওয়ালেটে পৌঁছাতে কয়েক দিন লাগতে পারে।', {
+              amount: localDigits(lang, refund.amount.toFixed(0)),
+              invoiceNo: done.invoiceNo,
+            }),
           data: { screen: 'payments', profileId: done.patientId, paymentId: done.id },
           channels: ['PUSH', 'IN_APP'],
         },

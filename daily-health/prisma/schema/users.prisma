@@ -55,27 +55,27 @@ enum ProfileInviteStatus {
 
 /// All health data belongs to a PatientProfile, never to a User.
 model PatientProfile {
-  id               String      @id @default(uuid(7)) @db.Uuid
+  id                    String      @id @default(uuid(7)) @db.Uuid
   /// Human-readable ID shown to people (`PR-2611-0042`, readable-id.contract.ts); the uuid is never shown. CHECK on the format.
-  patientCode      String      @unique
+  patientCode           String      @unique
   /// ref auth.User: the patient's own account, if they have one. One own profile per user.
-  linkedUserId     String?     @unique @db.Uuid
-  fullName         String
-  gender           Gender
-  dateOfBirth      DateTime?   @db.Date
-  bloodGroup       BloodGroup?
-  heightCm         Decimal?    @db.Decimal(5, 1)
-  district         String?
-  avatarStorageKey String?
+  linkedUserId          String?     @unique @db.Uuid
+  fullName              String
+  gender                Gender
+  dateOfBirth           DateTime?   @db.Date
+  bloodGroup            BloodGroup?
+  heightCm              Decimal?    @db.Decimal(5, 1)
+  district              String?
+  avatarStorageKey      String?
   /// When the "complete your profile" form was answered (age, gender, illnesses or none).
   /// The app keeps most features closed until the own profile has it (Roadmap doc, 2026-11-28).
-  healthInfoCompletedAt DateTime? @db.Timestamptz(3)
+  healthInfoCompletedAt DateTime?   @db.Timestamptz(3)
   /// ref auth.User
-  createdByUserId  String      @db.Uuid
+  createdByUserId       String      @db.Uuid
   /// Soft delete: other modules keep rows that reference this id.
-  deletedAt        DateTime?   @db.Timestamptz(3)
-  createdAt        DateTime    @default(now()) @db.Timestamptz(3)
-  updatedAt        DateTime    @updatedAt @db.Timestamptz(3)
+  deletedAt             DateTime?   @db.Timestamptz(3)
+  createdAt             DateTime    @default(now()) @db.Timestamptz(3)
+  updatedAt             DateTime    @updatedAt @db.Timestamptz(3)
 
   members ProfileMember[]
   invites ProfileInvite[]

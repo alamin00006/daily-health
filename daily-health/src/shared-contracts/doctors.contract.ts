@@ -133,6 +133,8 @@ export interface ProviderSpecialtyRef {
   id: string;
   slug: string;
   nameBn: string;
+  /** Shown when the app is in English. */
+  nameEn: string;
 }
 
 /** Fees per mode; null = not offered. */

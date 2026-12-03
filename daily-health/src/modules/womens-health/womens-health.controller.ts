@@ -136,7 +136,7 @@ export class WomensHealthController {
   }
 
   @Put('logs/:date')
-  @ApiOperation({ summary: 'Save a day’s flow, mood, symptoms and note (empty = delete); returns null when cleared' })
+  @ApiOperation({ summary: 'Save a day’s flow, mood, symptoms, note, ovulation test and basal temperature (empty = delete); returns null when cleared' })
   @ApiZodBody(saveDailyLogRequestSchema)
   saveLog(
     @CurrentUser() user: AuthenticatedUser,

@@ -43,6 +43,9 @@ import {
 import { removeShopDemo, seedShopDemo } from './seed-shop-demo.js';
 import { removeCommunityDemo, seedCommunityDemo } from './seed-community-demo.js';
 import { removeNutritionDemo, seedNutritionDemo } from './seed-nutrition-demo.js';
+import { removePackagesDemo, seedPackagesDemo } from './seed-packages-demo.js';
+import { seedWomensTopicTips } from './seed-womens-topics-demo.js';
+import { seedHomeAdsDemo } from './seed-home-ads-demo.js';
 import {
   seedDemoMedicationPlans,
   seedMedicineCatalog,
@@ -142,6 +145,8 @@ async function removePreviousDemoData(): Promise<void> {
   await removeCommunityDemo(prisma, userIds);
   await removeNutritionDemo(prisma, profileIds);
   await removeDoctorsDemo(prisma, profileIds);
+  // After the payments (removeDoctorsDemo), which point at the subscriptions.
+  await removePackagesDemo(prisma, userIds);
 
   const files = await prisma.medicalFile.findMany({
     where: { patientId: { in: profileIds } },
@@ -467,7 +472,8 @@ async function addFile(
  */
 async function addCycleHistory(patientId: string): Promise<void> {
   const today = dhakaDate();
-  const starts = [-96, -67, -38, -9].map((offset) => addDays(today, offset));
+  // Cycles of 28, 31 and 30 days, so the app shows a range for the next period.
+  const starts = [-98, -70, -39, -9].map((offset) => addDays(today, offset));
   const lengths = [5, 6, 5, 5];
   await prisma.cycleSettings.create({
     data: {
@@ -487,11 +493,18 @@ async function addCycleHistory(patientId: string): Promise<void> {
       },
     });
   }
-  const logs: { offset: number; flow: string | null; mood: string; symptoms: string[] }[] = [
+  const logs: {
+    offset: number;
+    flow: string | null;
+    mood: string;
+    symptoms: string[];
+    ovulationTest?: string;
+    temperature?: string;
+  }[] = [
     { offset: -9, flow: 'HEAVY', mood: 'IRRITABLE', symptoms: ['CRAMPS', 'BACKACHE'] },
     { offset: -8, flow: 'MEDIUM', mood: 'SAD', symptoms: ['CRAMPS', 'FATIGUE'] },
     { offset: -6, flow: 'LIGHT', mood: 'CALM', symptoms: [] },
-    { offset: -1, flow: null, mood: 'HAPPY', symptoms: ['ACNE'] },
+    { offset: -1, flow: null, mood: 'HAPPY', symptoms: ['ACNE'], ovulationTest: 'NEGATIVE', temperature: '36.45' },
   ];
   for (const log of logs) {
     await prisma.dailyLog.create({
@@ -503,6 +516,8 @@ async function addCycleHistory(patientId: string): Promise<void> {
         symptoms: log.symptoms.length
           ? encryption.encrypt(JSON.stringify(log.symptoms), 'womens_health.DailyLog.symptoms')
           : null,
+        ovulationTest: encryption.encryptNullable(log.ovulationTest ?? null, 'womens_health.DailyLog.ovulationTest'),
+        temperature: encryption.encryptNullable(log.temperature ?? null, 'womens_health.DailyLog.temperature'),
       },
     });
   }
@@ -712,9 +727,12 @@ async function seed(): Promise<void> {
   });
 
   const staffLines = await seedStaffContentDemo(prisma, readableIds, { passwordHash, fatherId: father.id });
+  await seedWomensTopicTips(prisma);
+  if (!storageUnavailable) await seedHomeAdsDemo(prisma, storedUploads, uploadProcessor);
   staffLines.push(...(await seedShopDemo(prisma)));
   staffLines.push(...(await seedCommunityDemo(prisma, { rahimId, nasrinId })));
   staffLines.push(...(await seedNutritionDemo(prisma, readableIds, { rahimId, rahimProfileId: rahim.id })));
+  staffLines.push(...(await seedPackagesDemo(prisma)));
 
   // The father's last chamber visit got a prescription (one tap → medicine alarms in the app).
   const visit = await prisma.appointment.findFirst({

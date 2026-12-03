@@ -7,7 +7,6 @@ import {
   type PaymentSucceededEvent,
 } from '../../common/events/booking-events.js';
 import { AppException } from '../../common/errors/app-exception.js';
-import { toBanglaDigits } from '../../common/formatting/bangla-digits.js';
 import {
   afterCursor,
   toKeysetPage,
@@ -36,10 +35,12 @@ import {
   type VerifyResult,
 } from './gateways/payment-gateway.js';
 import { CouponsService } from './coupons.service.js';
-import { PayableRegistryService } from './payable-registry.service.js';
+import { PayableRegistryService, type PayableItem } from './payable-registry.service.js';
 import { PaymentGatewaysService } from './payment-gateways.service.js';
 import { PAYMENT_INCLUDE, toPaymentResponse } from './payment-responses.js';
 import { PaymentsErrorCode } from './payments-error-codes.js';
+import { SubscriptionsService } from './subscriptions.service.js';
+import { localDigits, tr, type Lang } from '../../common/i18n/local-text.js';
 
 export interface PaymentSummary {
   paymentId: string;
@@ -79,6 +80,7 @@ export class PaymentsService {
     private readonly delivery: NotificationDeliveryService,
     private readonly events: EventEmitter2,
     private readonly coupons: CouponsService,
+    private readonly subscriptions: SubscriptionsService,
   ) {}
 
   async start(
@@ -88,12 +90,16 @@ export class PaymentsService {
   ): Promise<StartPaymentResponse> {
     const item = await this.payables.resolve(input.purpose, userId, input.referenceId);
     const returnUrl = this.config.payments.appReturnUrl;
-    // The platform pays a coupon's discount; the gateway charges the rest.
+    // The platform pays a coupon's or the package's discount; the gateway charges the rest.
+    const packageQuote = input.usePackage
+      ? await this.subscriptions.quoteForCheckout(userId, input.purpose, item.amount)
+      : null;
     const discount = input.couponClaimId
       ? await this.coupons.quoteForCheckout(userId, input.couponClaimId, input.purpose, item.amount)
-      : 0;
+      : (packageQuote?.discount ?? 0);
     const payAmount = Math.round((item.amount - discount) * 100) / 100;
     const claimId = input.couponClaimId ?? null;
+    const subscriptionId = packageQuote?.subscriptionId ?? null;
 
     const live = await this.prisma.payment.findFirst({
       where: {
@@ -116,6 +122,7 @@ export class PaymentsService {
         Number(checked.amount) === payAmount &&
         Number(checked.listAmount) === item.amount &&
         (live.redemption?.claimId ?? null) === claimId &&
+        checked.subscriptionId === subscriptionId &&
         (checked.checkoutExpiresAt?.getTime() ?? 0) > Date.now() + 60_000
       ) {
         return {
@@ -126,6 +133,8 @@ export class PaymentsService {
       }
       await this.closeOpen([checked.id], 'REPLACED');
     }
+
+    if (packageQuote?.free) return this.startCoveredByPackage(userId, input, item, packageQuote.subscriptionId);
 
     const gateway = this.gateways.active();
     let payment: Payment;
@@ -143,6 +152,7 @@ export class PaymentsService {
             amount: new Prisma.Decimal(payAmount),
             listAmount: new Prisma.Decimal(item.amount),
             discountAmount: new Prisma.Decimal(discount),
+            subscriptionId,
             gateway: gateway.name,
           },
         });
@@ -220,6 +230,62 @@ export class PaymentsService {
       }
       throw error;
     }
+  }
+
+  /**
+   * A quick consult the payer's package covers in full: one free consult is spent and
+   * the payment is recorded as paid (amount 0, no gateway), so the rest is the same as
+   * a paid one (queue, the doctor's earning on the list price, a refund gives it back).
+   */
+  private async startCoveredByPackage(
+    userId: string,
+    input: StartPaymentRequest,
+    item: PayableItem,
+    subscriptionId: string,
+  ): Promise<StartPaymentResponse> {
+    let payment: Payment;
+    try {
+      payment = await this.prisma.$transaction(async (tx) => {
+        if (!(await this.subscriptions.takeFreeConsult(tx, subscriptionId))) {
+          throw new AppException(
+            PaymentsErrorCode.PACKAGE_NOT_APPLICABLE,
+            'Your package has no free consults left',
+            HttpStatus.CONFLICT,
+            { reason: 'NO_FREE_CONSULTS' },
+          );
+        }
+        return tx.payment.create({
+          data: {
+            invoiceNo: await this.readableIds.nextReference('PAYMENT', tx),
+            payerUserId: userId,
+            patientId: item.patientId,
+            purpose: input.purpose,
+            referenceId: input.referenceId,
+            providerId: item.providerId,
+            description: item.description,
+            amount: new Prisma.Decimal(0),
+            listAmount: new Prisma.Decimal(item.amount),
+            discountAmount: new Prisma.Decimal(item.amount),
+            subscriptionId,
+            gateway: this.gateways.active().name,
+            status: 'SUCCESS',
+            paidAt: new Date(),
+          },
+        });
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') throw alreadyPaid();
+      throw error;
+    }
+    if (payment.providerId) {
+      await this.prisma.$transaction((tx) => this.recordEarning(tx, payment));
+    }
+    await this.events.emitAsync(PAYMENT_SUCCEEDED_EVENT, {
+      purpose: payment.purpose,
+      referenceId: payment.referenceId,
+      paymentId: payment.id,
+    } satisfies PaymentSucceededEvent);
+    return { payment: await this.view(payment.id), checkoutUrl: null, returnUrl: this.config.payments.appReturnUrl };
   }
 
   /**
@@ -544,7 +610,11 @@ export class PaymentsService {
         patientId: payment.patientId,
         type: 'payment.succeeded',
         title: 'পেমেন্ট সফল হয়েছে',
-        body: `৳${toBanglaDigits(Number(payment.amount).toFixed(0))} · রসিদ ${payment.invoiceNo}`,
+        body: (lang: Lang) =>
+          tr(lang, '৳{{amount}} · রসিদ {{invoiceNo}}', {
+            amount: localDigits(lang, Number(payment.amount).toFixed(0)),
+            invoiceNo: payment.invoiceNo,
+          }),
         data: { screen: 'payments', profileId: payment.patientId, paymentId: payment.id },
         channels: ['PUSH', 'IN_APP'],
       },

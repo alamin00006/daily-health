@@ -7,22 +7,12 @@ import { bangladeshPhoneSchema } from './common-fields.contract.js';
  * fixed colours, because they carry meaning.
  */
 
-export const DEFAULT_PRIMARY_COLOR = '#0f5c5a';
-
-/** The prototype's teal shades (also the CSS defaults in the app's global.css). */
-const DEFAULT_PALETTE = {
-  '50': '#f0f8f5',
-  '100': '#dcefe8',
-  '200': '#bfe0d5',
-  '300': '#93c9b9',
-  '400': '#4f9f91',
-  '500': '#1f7a74',
-  '600': '#0f5c5a',
-  '700': '#0b4846',
-  '800': '#083635',
-  mint: '#dcefe8',
-  soft: '#e4f3ed',
-} as const;
+/**
+ * The logo's blue (#30b0e4), darkened until white text on it is readable (4.62:1;
+ * owner's logo, 2026-12-03). Replaces the prototype's teal (#0f5c5a). Its shades are
+ * also the CSS defaults in the app's global.css.
+ */
+export const DEFAULT_PRIMARY_COLOR = '#167da7';
 
 /** White text on the primary colour must stay readable (WCAG AA for normal text). */
 export const MIN_PRIMARY_CONTRAST = 4.5;
@@ -31,7 +21,7 @@ export const hexColorSchema = z
   .string()
   .trim()
   .toLowerCase()
-  .regex(/^#[0-9a-f]{6}$/, 'A colour like #0f5c5a');
+  .regex(/^#[0-9a-f]{6}$/, 'A colour like #167da7');
 
 export type PrimaryShade = '50' | '100' | '200' | '300' | '400' | '500' | '600' | '700' | '800';
 export type PrimaryPalette = Record<PrimaryShade, string> & { mint: string; soft: string };
@@ -104,8 +94,6 @@ export function contrastWithWhite(hex: string): number {
  */
 export function primaryPalette(primary: string): PrimaryPalette {
   const p = primary.toLowerCase();
-  // The original teal keeps its hand-tuned shades from the prototype (CLAUDE.md §7).
-  if (p === DEFAULT_PRIMARY_COLOR) return { ...DEFAULT_PALETTE };
   return {
     '50': mix(p, '#ffffff', 0.94),
     '100': mix(p, '#ffffff', 0.86),

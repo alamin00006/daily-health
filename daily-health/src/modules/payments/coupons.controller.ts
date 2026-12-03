@@ -15,6 +15,8 @@ import type { PaginatedResponse } from '../../shared-contracts/common-fields.con
 import {
   applicableCouponsQuerySchema,
   checkCouponRequestSchema,
+  claimCouponRequestSchema,
+  type ClaimCouponRequest,
   type ApplicableCouponResponse,
   type ApplicableCouponsQuery,
   createCouponRequestSchema,
@@ -57,6 +59,19 @@ export class CouponsController {
     @Query(new ZodValidationPipe(applicableCouponsQuerySchema)) query: ApplicableCouponsQuery,
   ): Promise<ApplicableCouponResponse[]> {
     return this.coupons.applicable(user.userId, query);
+  }
+
+  @ApiBearerAuth()
+  @RegisteredUsersOnly()
+  @Throttle({ default: { limit: 10, ttl: 10 * 60_000 } })
+  @Post('claim')
+  @ApiOperation({ summary: 'Add a coupon code to my account (corporate codes; any time)' })
+  @ApiZodBody(claimCouponRequestSchema)
+  claim(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body(new ZodValidationPipe(claimCouponRequestSchema)) body: ClaimCouponRequest,
+  ): Promise<MyCouponResponse> {
+    return this.coupons.claimForUser(user.userId, body.code);
   }
 
   @ApiBearerAuth()

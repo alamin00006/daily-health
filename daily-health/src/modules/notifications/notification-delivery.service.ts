@@ -3,6 +3,7 @@ import {
   dhakaTimeOfDay,
   isWithinDailyWindow,
 } from '../../common/time/dhaka-time.js';
+import { localize, type LocalText } from '../../common/i18n/local-text.js';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
 import type {
   NotificationChannel,
@@ -10,6 +11,7 @@ import type {
   Prisma,
 } from '../../generated/prisma/client.js';
 import type { NotificationPreferencesResponse } from '../../shared-contracts/notifications.contract.js';
+import { UserAccountsService } from '../auth/user-accounts.service.js';
 import { UserContactPointsService } from '../auth/user-contact-points.service.js';
 import { NotificationPreferencesService } from './notification-preferences.service.js';
 import { DeliveryFailure } from './notifications-error-codes.js';
@@ -26,10 +28,11 @@ export interface OutgoingNotification {
   patientId?: string | null;
   /** "dose.missed", "medicine.refill" */
   type: string;
-  title: string;
-  body: string;
+  /** Built in each recipient's language (`auth.User.language`). */
+  title: LocalText;
+  body: LocalText;
   /** Shorter text for SMS (defaults to the body). */
-  smsText?: string;
+  smsText?: LocalText;
   /** Deep link for the app. */
   data?: Record<string, string>;
   channels: NotificationChannel[];
@@ -67,6 +70,7 @@ export class NotificationDeliveryService {
     private readonly prisma: PrismaService,
     private readonly preferences: NotificationPreferencesService,
     private readonly contactPoints: UserContactPointsService,
+    private readonly accounts: UserAccountsService,
     private readonly push: PushSender,
     private readonly sms: SmsSender,
   ) {}
@@ -78,10 +82,11 @@ export class NotificationDeliveryService {
     if (notifications.length === 0) return;
 
     const userIds = [...new Set(notifications.map((n) => n.userId))];
-    const [prefs, pushTokens, phones] = await Promise.all([
+    const [prefs, pushTokens, phones, languages] = await Promise.all([
       this.preferences.getMany(userIds),
       this.contactPoints.pushTokensByUser(userIds),
       this.contactPoints.smsPhonesByUser(userIds),
+      this.accounts.languagesOf(userIds),
     ]);
     const nowTime = dhakaTimeOfDay(new Date());
 
@@ -91,19 +96,24 @@ export class NotificationDeliveryService {
 
     for (const notification of notifications) {
       const pref = prefs.get(notification.userId)!;
+      const lang = languages.get(notification.userId) ?? 'bn';
+      const title = localize(notification.title, lang);
+      const body = localize(notification.body, lang);
+      const sensitiveTitle = localize(SENSITIVE_TITLE, lang);
+      const sensitiveBody = localize(SENSITIVE_BODY, lang);
       const base = {
         userId: notification.userId,
         patientId: notification.patientId ?? null,
         reminderId,
         type: notification.type,
-        title: notification.title,
-        body: notification.body,
+        title,
+        body,
         data: notification.data,
         providerMsgId: null,
       };
       const outsideText = notification.sensitive
-        ? { title: SENSITIVE_TITLE, body: SENSITIVE_BODY }
-        : { title: notification.title, body: notification.body };
+        ? { title: sensitiveTitle, body: sensitiveBody }
+        : { title, body };
 
       for (const channel of new Set(notification.channels)) {
         if (channel === 'IN_APP') {
@@ -151,8 +161,10 @@ export class NotificationDeliveryService {
         // SMS
         const phone = phones.get(notification.userId);
         const smsText = notification.sensitive
-          ? `${SENSITIVE_TITLE}: ${SENSITIVE_BODY}`
-          : (notification.smsText ?? notification.body);
+          ? `${sensitiveTitle}: ${sensitiveBody}`
+          : notification.smsText
+            ? localize(notification.smsText, lang)
+            : body;
         let status: NotificationStatus = 'FAILED';
         let failureReason: string | null = null;
         let providerMsgId: string | null = null;

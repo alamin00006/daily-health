@@ -147,6 +147,7 @@ export function toProviderSummary(
       id: specialty.id,
       slug: specialty.slug,
       nameBn: specialty.nameBn,
+      nameEn: specialty.nameEn,
     })),
     ratingAvg: provider.ratingAvg.toNumber(),
     ratingCount: provider.ratingCount,

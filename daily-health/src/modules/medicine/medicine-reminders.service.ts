@@ -1,5 +1,5 @@
 import { Injectable, type OnModuleInit } from '@nestjs/common';
-import { toBanglaDigits } from '../../common/formatting/bangla-digits.js';
+import { localClock, localDigits, tr, type Lang } from '../../common/i18n/local-text.js';
 import { dhakaTimeOfDay } from '../../common/time/dhaka-time.js';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
 import type {
@@ -11,7 +11,6 @@ import { NotificationPreferencesService } from '../notifications/notification-pr
 import { ReminderSchedulerService } from '../notifications/reminder-scheduler.service.js';
 import { PatientProfilesService } from '../users/patient-profiles.service.js';
 import { ProfileAccessService } from '../users/profile-access.service.js';
-import { banglaClock } from '../../common/formatting/bangla-clock.js';
 import { stockDaysLeft, toScheduleTimes } from './dose-schedule.js';
 
 /** At most one refill alert per plan per day while the stock stays low. */
@@ -154,7 +153,8 @@ export class MedicineRemindersService implements OnModuleInit {
     const profile = await this.profiles.findActiveById(log.plan.patientId);
     if (!profile) return null;
 
-    const when = banglaClock(dhakaTimeOfDay(log.scheduledFor));
+    const hhmm = dhakaTimeOfDay(log.scheduledFor);
+    const when = (lang: Lang) => localClock(lang, hhmm);
     const medicine = log.plan.displayName;
     const data = {
       screen: 'medicine',
@@ -170,8 +170,10 @@ export class MedicineRemindersService implements OnModuleInit {
             patientId: profile.id,
             type: 'dose.missed',
             title: 'ওষুধ নেওয়া বাকি',
-            body: `${when}-এর ${medicine} এখনো নেওয়া হয়নি। নিয়ে থাকলে অ্যাপে "সেবন করেছি" চাপুন।`,
-            smsText: `দৈনিক স্বাস্থ্য: ${when}-এর ${medicine} এখনো নেওয়া হয়নি।`,
+            body: (lang: Lang) =>
+              tr(lang, '{{when}}-এর {{medicine}} এখনো নেওয়া হয়নি। নিয়ে থাকলে অ্যাপে "সেবন করেছি" চাপুন।', { when: when(lang), medicine }),
+            smsText: (lang: Lang) =>
+              tr(lang, 'দৈনিক স্বাস্থ্য: {{when}}-এর {{medicine}} এখনো নেওয়া হয়নি।', { when: when(lang), medicine }),
             data,
             channels: ['PUSH', 'SMS', 'IN_APP'],
             urgent: true,
@@ -180,8 +182,9 @@ export class MedicineRemindersService implements OnModuleInit {
             userId,
             patientId: profile.id,
             type: 'dose.missed',
-            title: `${profile.fullName}-এর ওষুধ নেওয়া বাকি`,
-            body: `${when}-এর ${medicine} এখনো নেওয়া হয়নি। একবার খোঁজ নিন।`,
+            title: (lang: Lang) => tr(lang, '{{name}}-এর ওষুধ নেওয়া বাকি', { name: profile.fullName }),
+            body: (lang: Lang) =>
+              tr(lang, '{{when}}-এর {{medicine}} এখনো নেওয়া হয়নি। একবার খোঁজ নিন।', { when: when(lang), medicine }),
             data,
             channels: ['PUSH', 'IN_APP'],
             urgent: true,
@@ -206,10 +209,10 @@ export class MedicineRemindersService implements OnModuleInit {
     const profile = await this.profiles.findActiveById(plan.patientId);
     if (!profile) return null;
 
-    const left =
+    const left = (lang: Lang) =>
       daysLeft <= 0
-        ? 'আজই শেষ হয়ে যাবে'
-        : `আর মাত্র ${toBanglaDigits(daysLeft)} দিনের আছে`;
+        ? tr(lang, 'আজই শেষ হয়ে যাবে')
+        : tr(lang, 'আর মাত্র {{days}} দিনের আছে', { days: localDigits(lang, daysLeft) });
     const data = { screen: 'medicine', profileId: profile.id, planId: plan.id };
 
     return (await this.recipientsOf(profile)).map((userId) => {
@@ -220,8 +223,9 @@ export class MedicineRemindersService implements OnModuleInit {
         type: 'medicine.refill',
         title: isPatient
           ? 'ওষুধ ফুরিয়ে আসছে'
-          : `${profile.fullName}-এর ওষুধ ফুরিয়ে আসছে`,
-        body: `${plan.displayName} ${left}। সময়মতো কিনে রাখুন।`,
+          : (lang: Lang) => tr(lang, '{{name}}-এর ওষুধ ফুরিয়ে আসছে', { name: profile.fullName }),
+        body: (lang: Lang) =>
+          tr(lang, '{{medicine}} {{left}}। সময়মতো কিনে রাখুন।', { medicine: plan.displayName, left: left(lang) }),
         data,
         channels: ['PUSH', 'IN_APP'],
       };

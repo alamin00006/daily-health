@@ -8,6 +8,8 @@ enum PaymentPurpose {
   DIET_PLAN
   /// A HealthStore order (shop module).
   ORDER
+  /// A subscription package bought by a user (referenceId = SubscriptionPurchase).
+  SUBSCRIPTION
 
   @@schema("payments")
 }
@@ -132,9 +134,13 @@ model Payment {
   paidAt            DateTime?          @db.Timestamptz(3)
   failureReason     String?
   refundedAmount    Decimal            @default(0) @db.Decimal(10, 2)
+  /// The payer's package that gave the discount (bookings) or covered it in full
+  /// (a free quick consult: amount 0, never sent to a gateway).
+  subscriptionId    String?            @db.Uuid
   createdAt         DateTime           @default(now()) @db.Timestamptz(3)
   updatedAt         DateTime           @updatedAt @db.Timestamptz(3)
 
+  subscription UserSubscription?    @relation(fields: [subscriptionId], references: [id], onDelete: Restrict)
   transactions GatewayTransaction[]
   refunds      Refund[]
   earnings     ProviderEarning[]
@@ -144,6 +150,7 @@ model Payment {
   @@index([patientId, createdAt(sort: Desc)])
   @@index([purpose, referenceId])
   @@index([status, createdAt])
+  @@index([subscriptionId])
   @@schema("payments")
 }
 
@@ -274,6 +281,8 @@ enum CouponDiscountType {
 enum CouponClaimSource {
   /// Typed into the sign-up form (Roadmap doc, 2026-11-26).
   SIGNUP
+  /// Typed in later on the account page (corporate codes, owner's decision 2026-11-28).
+  MANUAL
 
   @@schema("payments")
 }
@@ -286,6 +295,8 @@ model Coupon {
   code            String             @unique
   /// Shown to the person: "নতুনদের জন্য ৫০ টাকা ছাড়"
   title           String
+  /// The company the codes were made for ("ABC গ্রুপ"); admins only.
+  partnerName     String?
   discountType    CouponDiscountType
   discountValue   Decimal            @db.Decimal(10, 2)
   /// Cap for a PERCENT coupon.
@@ -360,5 +371,103 @@ model CouponRedemption {
 
   @@index([claimId])
   @@index([couponId, status])
+  @@schema("payments")
+}
+
+/// A subscription package made by admins in the panel (Roadmap doc; owner's answers
+/// 2026-11-29). It covers the buyer's whole family: every profile they can edit.
+model SubscriptionPackage {
+  id                     String   @id @default(uuid(7)) @db.Uuid
+  /// "পারিবারিক মাসিক প্যাকেজ"
+  name                   String
+  description            String?
+  price                  Decimal  @db.Decimal(10, 2)
+  durationDays           Int
+  /// Quick consults (both kinds) covered in full, shared by the family.
+  freeQuickConsults      Int
+  /// Off every booking (APPOINTMENT); the platform pays it. 0 = none.
+  bookingDiscountPercent Int
+  /// Cap per booking, in BDT; null = no cap.
+  bookingDiscountMax     Decimal? @db.Decimal(10, 2)
+  isActive               Boolean  @default(true)
+  /// Lower first in the app.
+  sortOrder              Int      @default(0)
+  /// ref auth.User
+  createdByUserId        String   @db.Uuid
+  createdAt              DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt              DateTime @updatedAt @db.Timestamptz(3)
+
+  purchases     SubscriptionPurchase[]
+  subscriptions UserSubscription[]
+
+  @@index([isActive, sortOrder])
+  @@schema("payments")
+}
+
+enum SubscriptionPurchaseStatus {
+  /// Made, the payment is not through yet.
+  PENDING_PAYMENT
+  /// Paid and added to the buyer's subscription.
+  PAID
+  /// Replaced by a newer purchase before it was paid.
+  CANCELLED
+  /// Paid while a different package was active: refunded in full.
+  REFUNDED
+
+  @@schema("payments")
+}
+
+/// One purchase of a package. The terms are copied at purchase time, so a later
+/// change to the package never changes what was bought.
+model SubscriptionPurchase {
+  id                     String                     @id @default(uuid(7)) @db.Uuid
+  /// ref auth.User
+  userId                 String                     @db.Uuid
+  /// ref users.PatientProfile: the buyer's own profile (receipts are listed there).
+  patientId              String                     @db.Uuid
+  packageId              String                     @db.Uuid
+  package                SubscriptionPackage        @relation(fields: [packageId], references: [id], onDelete: Restrict)
+  packageName            String
+  price                  Decimal                    @db.Decimal(10, 2)
+  durationDays           Int
+  freeQuickConsults      Int
+  bookingDiscountPercent Int
+  bookingDiscountMax     Decimal?                   @db.Decimal(10, 2)
+  status                 SubscriptionPurchaseStatus @default(PENDING_PAYMENT)
+  /// Set when paid: the period this purchase added.
+  periodStart            DateTime?                  @db.Timestamptz(3)
+  periodEnd              DateTime?                  @db.Timestamptz(3)
+  paidAt                 DateTime?                  @db.Timestamptz(3)
+  subscriptionId         String?                    @db.Uuid
+  subscription           UserSubscription?          @relation(fields: [subscriptionId], references: [id], onDelete: Restrict)
+  createdAt              DateTime                   @default(now()) @db.Timestamptz(3)
+  updatedAt              DateTime                   @updatedAt @db.Timestamptz(3)
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([packageId, status])
+  @@schema("payments")
+}
+
+/// A user's package: one row per user, renewed in place. Active while endsAt is in
+/// the future. Buying the same package while active adds days and free consults.
+model UserSubscription {
+  id                     String              @id @default(uuid(7)) @db.Uuid
+  /// ref auth.User
+  userId                 String              @unique @db.Uuid
+  packageId              String              @db.Uuid
+  package                SubscriptionPackage @relation(fields: [packageId], references: [id], onDelete: Restrict)
+  startsAt               DateTime            @db.Timestamptz(3)
+  endsAt                 DateTime            @db.Timestamptz(3)
+  freeConsultsLeft       Int
+  /// From the latest purchase.
+  bookingDiscountPercent Int
+  bookingDiscountMax     Decimal?            @db.Decimal(10, 2)
+  createdAt              DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt              DateTime            @updatedAt @db.Timestamptz(3)
+
+  purchases SubscriptionPurchase[]
+  payments  Payment[]
+
+  @@index([packageId, endsAt])
   @@schema("payments")
 }

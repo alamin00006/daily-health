@@ -21,6 +21,7 @@ import {
   cycleGoalSchema,
   flowSchema,
   moodSchema,
+  ovulationTestSchema,
   symptomSchema,
   womensAboutMeSchema,
   type CreatePeriodRequest,
@@ -42,7 +43,9 @@ import {
   daysBetween,
   periodLength,
   predictCycle,
+  predictedStarts,
   pregnancyProgress,
+  type CycleStats,
   type PeriodDates,
 } from './cycle-predictions.js';
 import { WomensHealthErrorCode } from './womens-health-error-codes.js';
@@ -55,6 +58,8 @@ const ENC = {
   mood: 'womens_health.DailyLog.mood',
   symptoms: 'womens_health.DailyLog.symptoms',
   note: 'womens_health.DailyLog.note',
+  ovulationTest: 'womens_health.DailyLog.ovulationTest',
+  temperature: 'womens_health.DailyLog.temperature',
   lmpDate: 'womens_health.PregnancyTracking.lmpDate',
   dueDate: 'womens_health.PregnancyTracking.dueDate',
 } as const;
@@ -102,7 +107,7 @@ export class WomensHealthService {
     const settings = this.settingsResponse(settingsRow);
     const periods = this.periodDates(periodRows);
     const prediction = predictCycle(periods, settings, today);
-    const responses = this.periodResponses(periodRows, periods);
+    const responses = this.periodResponses(periodRows, periods, settings);
     this.audit(userId, access, 'womens-health.view', patientId);
     return {
       settings,
@@ -148,9 +153,12 @@ export class WomensHealthService {
   /** Latest first, with each cycle's length. */
   async listPeriods(userId: string, access: ProfileAccess): Promise<PeriodResponse[]> {
     ensureAvailable(access);
-    const rows = await this.recentPeriods(access.profile.id);
+    const [rows, settings] = await Promise.all([
+      this.recentPeriods(access.profile.id),
+      this.prisma.cycleSettings.findUnique({ where: { patientId: access.profile.id } }),
+    ]);
     this.audit(userId, access, 'womens-health.period.view', access.profile.id);
-    return this.periodResponses(rows, this.periodDates(rows));
+    return this.periodResponses(rows, this.periodDates(rows), this.settingsResponse(settings));
   }
 
   async createPeriod(userId: string, access: ProfileAccess, input: CreatePeriodRequest): Promise<PeriodResponse> {
@@ -237,7 +245,7 @@ export class WomensHealthService {
   }
 
   /**
-   * Saves the day's flow, mood, symptoms and note (replacing what was there).
+   * Saves the day's flow, mood, symptoms, note, ovulation test and temperature (replacing what was there).
    * An empty log deletes the day, so un-ticking everything leaves no trace.
    */
   async saveLog(
@@ -252,7 +260,9 @@ export class WomensHealthService {
     const key = { patientId_date: { patientId, date: stringToDateColumn(date) } };
     const symptoms = [...new Set(input.symptoms)];
     const note = input.note?.trim() || null;
-    if (!input.flow && !input.mood && symptoms.length === 0 && !note) {
+    // Kept as the thermometer shows it, to 2 decimals.
+    const temperature = input.temperatureC === null ? null : (Math.round(input.temperatureC * 100) / 100).toFixed(2);
+    if (!input.flow && !input.mood && symptoms.length === 0 && !note && !input.ovulationTest && !temperature) {
       await this.prisma.dailyLog.deleteMany({ where: { patientId, date: stringToDateColumn(date) } });
       this.audit(userId, access, 'womens-health.log.delete', patientId, { date });
       return null;
@@ -262,6 +272,8 @@ export class WomensHealthService {
       mood: this.encryption.encryptNullable(input.mood, ENC.mood),
       symptoms: symptoms.length ? this.encryption.encrypt(JSON.stringify(symptoms), ENC.symptoms) : null,
       note: this.encryption.encryptNullable(note, ENC.note),
+      ovulationTest: this.encryption.encryptNullable(input.ovulationTest, ENC.ovulationTest),
+      temperature: this.encryption.encryptNullable(temperature, ENC.temperature),
     };
     const row = await this.prisma.dailyLog.upsert({
       where: key,
@@ -353,9 +365,14 @@ export class WomensHealthService {
       .reverse();
   }
 
-  /** Responses latest first, each with the length of its cycle. */
-  private periodResponses(rowsLatestFirst: readonly PeriodCycle[], ascending: readonly PeriodDates[]): PeriodResponse[] {
+  /** Responses latest first, each with the length of its cycle and the start the app expected. */
+  private periodResponses(
+    rowsLatestFirst: readonly PeriodCycle[],
+    ascending: readonly PeriodDates[],
+    fallback: CycleStats,
+  ): PeriodResponse[] {
     const lengths = cycleLengths(ascending);
+    const predicted = predictedStarts(ascending, fallback);
     const n = ascending.length;
     return rowsLatestFirst.map((row, i) => {
       const dates = ascending[n - 1 - i];
@@ -365,13 +382,20 @@ export class WomensHealthService {
         endDate: dates.endDate,
         cycleLengthDays: lengths[n - 1 - i],
         periodDays: periodLength(dates),
+        predictedStartDate: predicted[n - 1 - i],
+        startOffsetDays: predicted[n - 1 - i] ? daysBetween(predicted[n - 1 - i]!, dates.startDate) : null,
       };
     });
   }
 
   private async findPeriodResponse(patientId: string, periodId: string): Promise<PeriodResponse> {
-    const rows = await this.recentPeriods(patientId);
-    const response = this.periodResponses(rows, this.periodDates(rows)).find((p) => p.id === periodId);
+    const [rows, settings] = await Promise.all([
+      this.recentPeriods(patientId),
+      this.prisma.cycleSettings.findUnique({ where: { patientId } }),
+    ]);
+    const response = this.periodResponses(rows, this.periodDates(rows), this.settingsResponse(settings)).find(
+      (p) => p.id === periodId,
+    );
     if (response) return response;
     // Older than the history window: no cycle length to show.
     const row = await this.findPeriod(patientId, periodId);
@@ -379,7 +403,14 @@ export class WomensHealthService {
       startDate: dateColumnToString(row.startDate),
       endDate: this.encryption.decryptNullable(row.endDate, ENC.endDate),
     };
-    return { id: row.id, ...dates, cycleLengthDays: null, periodDays: periodLength(dates) };
+    return {
+      id: row.id,
+      ...dates,
+      cycleLengthDays: null,
+      periodDays: periodLength(dates),
+      predictedStartDate: null,
+      startOffsetDays: null,
+    };
   }
 
   private async findPeriod(patientId: string, periodId: string): Promise<PeriodCycle> {
@@ -446,6 +477,11 @@ export class WomensHealthService {
   private logResponse(row: DailyLog): DailyLogResponse {
     const flow = flowSchema.safeParse(this.encryption.decryptNullable(row.flow, ENC.flow));
     const mood = moodSchema.safeParse(this.encryption.decryptNullable(row.mood, ENC.mood));
+    const ovulationTest = ovulationTestSchema.safeParse(
+      this.encryption.decryptNullable(row.ovulationTest, ENC.ovulationTest),
+    );
+    const temperatureText = this.encryption.decryptNullable(row.temperature, ENC.temperature);
+    const temperature = temperatureText === null ? Number.NaN : Number(temperatureText);
     const symptomsJson = this.encryption.decryptNullable(row.symptoms, ENC.symptoms);
     const symptoms = symptomsJson
       ? symptomSchema.array().catch([]).parse(JSON.parse(symptomsJson) as unknown)
@@ -456,6 +492,8 @@ export class WomensHealthService {
       mood: mood.success ? mood.data : null,
       symptoms,
       note: this.encryption.decryptNullable(row.note, ENC.note),
+      ovulationTest: ovulationTest.success ? ovulationTest.data : null,
+      temperatureC: Number.isFinite(temperature) ? temperature : null,
     };
   }
 

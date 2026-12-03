@@ -1,4 +1,4 @@
-import {
+import { Headers,
   Body,
   Controller,
   HttpCode,
@@ -43,6 +43,7 @@ import {
 } from '../../shared-contracts/auth.contract.js';
 import { accountIdentifierOf } from './account-identifier.js';
 import { AuthService } from './auth.service.js';
+import { langOf } from '../../common/i18n/local-text.js';
 
 @ApiTags('auth')
 @Controller('auth')
@@ -61,8 +62,9 @@ export class AuthController {
   @ApiZodBody(sendOtpRequestSchema)
   sendOtp(
     @Body(new ZodValidationPipe(sendOtpRequestSchema)) body: SendOtpRequest,
+    @Headers('x-app-language') language?: string,
   ): Promise<SendOtpResponse> {
-    return this.auth.sendOtp(accountIdentifierOf(body), body.purpose);
+    return this.auth.sendOtp(accountIdentifierOf(body), body.purpose, langOf(language));
   }
 
   @PublicRoute()

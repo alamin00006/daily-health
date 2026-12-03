@@ -42,8 +42,8 @@ model StaffMember {
 /// One row (id = 1): the look of the mobile app, set by admins in the panel.
 model AppSetting {
   id              Int      @id @default(1)
-  /// "#0f5c5a"; white text on it must stay readable (checked by the API).
-  primaryColor    String   @default("#0f5c5a")
+  /// "#167da7" (the logo's blue, darkened); white text on it must stay readable (checked by the API).
+  primaryColor    String   @default("#167da7")
   /// Support buttons in the app's account page (Roadmap doc); E.164 Bangladeshi
   /// numbers, null = the button stays hidden.
   supportWhatsApp String?

@@ -22,6 +22,7 @@ export function toPaymentResponse(payment: PaymentWithRefunds): PaymentResponse 
     listAmount: payment.listAmount.toNumber(),
     discountAmount: payment.discountAmount.toNumber(),
     couponCode: payment.redemption?.coupon.code ?? null,
+    packageUsed: payment.subscriptionId !== null,
     currency: 'BDT',
     gateway: payment.gateway,
     method: payment.method,

@@ -200,8 +200,10 @@ export interface MedicalFileResponse {
 // GET /api/v1/profiles/:profileId/files/tests — lab reports grouped by test
 export interface LabTestSummaryResponse {
   testCode: LabTestCode;
-  /** Catalog name; for "OTHER" the latest typed name. */
+  /** Bangla display name: catalog name, or for "OTHER" the latest typed name (+ "ও অন্যান্য"). */
   name: string;
+  /** "OTHER" only: the latest typed name as written, so the app can label it in its own language. */
+  otherTitle: string | null;
   count: number;
   latestReportDate: string | null;
 }

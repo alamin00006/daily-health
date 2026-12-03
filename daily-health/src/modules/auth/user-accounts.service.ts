@@ -40,6 +40,29 @@ export class UserAccountsService {
     return user ? toAccount(user) : null;
   }
 
+  /** The language push, SMS and email go out in for each user (BN when unknown). */
+  async languagesOf(userIds: string[]): Promise<Map<string, 'bn' | 'en'>> {
+    const rows = userIds.length
+      ? await this.prisma.user.findMany({
+          where: { id: { in: [...new Set(userIds)] } },
+          select: { id: true, language: true },
+        })
+      : [];
+    return new Map(rows.map((row) => [row.id, row.language === 'EN' ? 'en' : 'bn']));
+  }
+
+  async languageOf(userId: string): Promise<'bn' | 'en'> {
+    return (await this.languagesOf([userId])).get(userId) ?? 'bn';
+  }
+
+  /** Kept in step with the app's language switch. */
+  async setLanguage(userId: string, language: 'bn' | 'en'): Promise<void> {
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: { language: language === 'en' ? 'EN' : 'BN' },
+    });
+  }
+
   /** `email` must already be normalised (lowercased). */
   async findByEmail(email: string): Promise<UserAccount | null> {
     const user = await this.prisma.user.findUnique({
